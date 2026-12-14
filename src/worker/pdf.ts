@@ -34,27 +34,52 @@ function sanitizer(font: PDFFont): (s: string) => string {
   };
 }
 
-// Splits text into lines no wider than `width`, breaking long words where needed.
-function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
+// Splits text into lines no wider than `width`, breaking long words where needed. Linear in the
+// text length: each character's width is looked up once (cached) and widths are summed, never
+// re-measured over growing substrings. The summed width is what drawText draws (it does not kern).
+// `text` must already be sanitized (every character encodable).
+export function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
+  const cache = new Map<string, number>();
+  const charW = (ch: string) => {
+    let v = cache.get(ch);
+    if (v === undefined) {
+      v = font.widthOfTextAtSize(ch, size);
+      cache.set(ch, v);
+    }
+    return v;
+  };
+  const space = charW(' ');
   const out: string[] = [];
   for (const para of text.split(/\r?\n/)) {
     let line = '';
+    let lineW = 0;
     for (const word of para.split(/ +/)) {
-      const tryLine = line ? `${line} ${word}` : word;
-      if (font.widthOfTextAtSize(tryLine, size) <= width) {
-        line = tryLine;
+      let wordW = 0;
+      for (const ch of word) wordW += charW(ch);
+      if (line && lineW + space + wordW <= width) {
+        line += ` ${word}`;
+        lineW += space + wordW;
         continue;
       }
       if (line) out.push(line);
-      line = '';
-      let rest = word;
-      while (font.widthOfTextAtSize(rest, size) > width) {
-        let n = rest.length - 1;
-        while (n > 1 && font.widthOfTextAtSize(rest.slice(0, n), size) > width) n--;
-        out.push(rest.slice(0, n));
-        rest = rest.slice(n);
+      if (wordW <= width) {
+        line = word;
+        lineW = wordW;
+        continue;
       }
-      line = rest;
+      // A word wider than the column: cut it into chunks that fit.
+      line = '';
+      lineW = 0;
+      for (const ch of word) {
+        const w = charW(ch);
+        if (line && lineW + w > width) {
+          out.push(line);
+          line = '';
+          lineW = 0;
+        }
+        line += ch;
+        lineW += w;
+      }
     }
     out.push(line);
   }

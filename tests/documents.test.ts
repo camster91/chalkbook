@@ -1,5 +1,7 @@
 import { env } from 'cloudflare:workers';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { renderDocumentPdf, wrap } from '../src/worker/pdf';
+import type { DocumentView } from '../src/worker/services/documents';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { loadCompany } from '../src/worker/company';
 import { getDocument, listDocuments } from '../src/worker/services/documents';
@@ -560,5 +562,40 @@ describe('pdf', () => {
     const res = await api(`/d/${doc.publicToken}/pdf`);
     expect(res.status).toBe(200);
     expect((await PDFDocument.load(new Uint8Array(await res.arrayBuffer()))).getPageCount()).toBeGreaterThan(2);
+  });
+});
+
+describe('pdf cost on long unbroken text', () => {
+  const view = (lines: number, desc: string, notes: string): DocumentView => ({
+    company: {
+      name: 'Co', gstNumber: null, addressLine1: null, addressLine2: null, city: null, province: 'ON', postalCode: null,
+      phone: null, email: null, paymentNote: null, hasLogo: false,
+    },
+    client: { name: 'Client', addressLine1: null, addressLine2: null, city: null, province: null, postalCode: null },
+    kind: 'invoice', number: 'INV-0001', status: 'sent', displayStatus: 'Pending', issueDate: '2026-06-01',
+    dueDate: '2026-07-01', taxLabel: 'HST', taxBp: 1300, subtotalCents: 100, taxCents: 13, totalCents: 113,
+    paidCents: 0, balanceCents: 113, notes,
+    lines: Array.from({ length: lines }, () => ({ description: desc, qtyHundredths: 100, unitCents: 100, lineCents: 100 })),
+  });
+
+  it('wraps a 500-character unbroken description into chunks that fit the column', async () => {
+    const font = await (await PDFDocument.create()).embedFont(StandardFonts.Helvetica);
+    const word = 'W'.repeat(250) + 'i'.repeat(250);
+    const out = wrap(word, font, 10, 300);
+    expect(out.join('')).toBe(word);
+    expect(out.length).toBeGreaterThan(1);
+    for (const chunk of out) expect(font.widthOfTextAtSize(chunk, 10)).toBeLessThanOrEqual(300);
+    const t0 = Date.now();
+    const bytes = await renderDocumentPdf(view(1, word, ''));
+    expect(Date.now() - t0).toBeLessThan(1500);
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1);
+  });
+
+  it('renders the largest allowed document (200 x 500 unbroken + 2000 unbroken notes) within budget', async () => {
+    const t0 = Date.now();
+    const bytes = await renderDocumentPdf(view(200, 'm'.repeat(500), 'x'.repeat(2000)));
+    const ms = Date.now() - t0;
+    expect(ms).toBeLessThan(1500);
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(1);
   });
 });
