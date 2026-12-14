@@ -10,6 +10,7 @@ export function newId(): string {
 }
 
 // Blank out comments and quoted strings so keywords inside them cannot fool the checks.
+// Double-quoted, backtick-quoted and bracket-quoted identifiers are refused outright.
 function sanitize(sql: string): string {
   let out = '';
   for (let i = 0; i < sql.length; ) {
@@ -21,7 +22,10 @@ function sanitize(sql: string): string {
       const end = sql.indexOf('*/', i + 2);
       i = end === -1 ? sql.length : end + 2;
       out += ' ';
-    } else if (c === "'" || c === '"') {
+    } else if (c === '"' || c === '`' || c === '[') {
+      // Quoted identifiers hide names from the checks below (e.g. SET "company_id" = ...).
+      throw new Error('unscoped query');
+    } else if (c === "'") {
       i++;
       while (i < sql.length) {
         if (sql[i] === c) {

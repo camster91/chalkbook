@@ -46,6 +46,11 @@ describe('companyDb', () => {
       `INSERT INTO contacts (id, company_id, name, type, created_at) VALUES (?2, ?1, 'x', 'client', 'now') ON CONFLICT (id) DO UPDATE SET name = 'z'`,
       `SELECT * FROM contacts WHERE company_id = ?1; DELETE FROM contacts`,
       `SELECT * FROM contacts WHERE company_id = ?1 AND id IN (SELECT id FROM jobs)`,
+      // Quoted identifiers are refused outright.
+      `UPDATE contacts SET "company_id" = ?2 WHERE company_id = ?1`,
+      'UPDATE contacts SET `company_id` = ?2 WHERE company_id = ?1',
+      `UPDATE contacts SET [company_id] = ?2 WHERE company_id = ?1`,
+      `SELECT "name" FROM contacts WHERE company_id = ?1`,
     ];
     for (const sql of bad) {
       await expect(a.run(sql, 'p2', 'p3'), sql).rejects.toThrow('unscoped query');
