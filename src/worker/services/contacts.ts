@@ -1,5 +1,5 @@
 import { auditStatement, type AuditEvent } from '../audit';
-import { parseCsv } from '../csv';
+import { CsvError, parseCsv } from '../csv';
 import { bad, isFail, type Fail } from '../company-fields';
 import type { CompanyRow } from '../company';
 import { isProvince, type Province } from '../tax/rates';
@@ -260,7 +260,13 @@ export async function importContacts(
   csv: string,
   actor: Actor,
 ): Promise<Result<ImportResult>> {
-  const records = parseCsv(csv);
+  let records: string[][];
+  try {
+    records = parseCsv(csv);
+  } catch (e) {
+    if (e instanceof CsvError) return fail({ status: 422, error: e.code });
+    throw e;
+  }
   if (records.length === 0) return fail(bad('name', 'missing_column'));
   const header = records[0].map((h) => h.trim().toLowerCase());
   const at = (col: string) => header.indexOf(col);

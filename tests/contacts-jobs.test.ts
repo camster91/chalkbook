@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { api, get, post, resetAuthState, signInByLink, signUp } from './helpers';
-import { escapeCsvCell, parseCsv } from '../src/worker/csv';
+import { CsvError, escapeCsvCell, parseCsv } from '../src/worker/csv';
 
 beforeEach(resetAuthState);
 
@@ -196,6 +196,14 @@ describe('contacts CSV import', () => {
     expect(jo.type).toBe('client');
   });
 
+  it('an unterminated quote is 422 for the whole file and creates nothing', async () => {
+    const { cookie } = await signUp();
+    const res = await api('/api/contacts/import', csvPost('name\n"Acme\nBob\nCarol', cookie));
+    expect(res.status).toBe(422);
+    expect(await j(res)).toMatchObject({ error: 'unterminated_quote' });
+    expect(await j(await api('/api/contacts', get(cookie)))).toHaveLength(0);
+  });
+
   it('a missing name column is 422 for the whole file', async () => {
     const { cookie } = await signUp();
     const res = await api('/api/contacts/import', csvPost('email\na@b.ca\n', cookie));
@@ -231,6 +239,11 @@ describe('csv helpers', () => {
     expect(parseCsv('a\r\nb\rc')).toEqual([['a'], ['b'], ['c']]);
     expect(parseCsv('a,,\n,,\n')).toEqual([['a', '', ''], ['', '', '']]);
     expect(parseCsv('')).toEqual([]);
+  });
+  it('parseCsv throws on an unterminated quote', () => {
+    expect(() => parseCsv('name\n"Acme\nBob\nCarol')).toThrow(CsvError);
+    expect(() => parseCsv('a,"b')).toThrow('unterminated_quote');
+    expect(parseCsv('a,"b"')).toEqual([['a', 'b']]);
   });
   it('escapeCsvCell quotes and neutralises formulas', () => {
     expect(escapeCsvCell('a "b"')).toBe('"a ""b"""');

@@ -2,6 +2,14 @@
 // breaks inside quotes, CRLF/LF/CR line ends, a leading UTF-8 BOM and blank lines.
 // Writing (escapeCsvCell) is for exports.
 
+export class CsvError extends Error {
+  constructor(public code: 'unterminated_quote') {
+    super(code);
+  }
+}
+
+// Throws CsvError when a quoted field is never closed (the rest of the file would otherwise
+// be swallowed into one cell).
 export function parseCsv(input: string): string[][] {
   const text = input.charCodeAt(0) === 0xfeff ? input.slice(1) : input;
   const rows: string[][] = [];
@@ -48,6 +56,7 @@ export function parseCsv(input: string): string[][] {
       i++;
     }
   }
+  if (quoted) throw new CsvError('unterminated_quote');
   if (cell !== '' || row.length > 0) endRow();
   return rows;
 }
