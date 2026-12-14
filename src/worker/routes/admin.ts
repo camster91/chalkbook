@@ -45,3 +45,35 @@ adminRoutes.put('/settings', async (c) => {
   for (const [k, v] of writes) await setSetting(c.env.DB, k, v);
   return c.json({ ok: true });
 });
+
+const COUNTED = ['contacts', 'jobs', 'documents', 'payments', 'expenses', 'trips', 'deposits'] as const;
+
+// Read-only overview across all companies. Admin only, so it may read every company's rows
+// with env.DB (counts only; no record contents leave this route).
+adminRoutes.get('/usage', async (c) => {
+  const companies = await c.env.DB
+    .prepare(`SELECT id, name, created_at FROM companies ORDER BY created_at, id`)
+    .all<{ id: string; name: string; created_at: string }>();
+  const counts = new Map<string, Record<string, number>>();
+  for (const t of COUNTED) {
+    // Table names come from the constant list above, never from input.
+    const rows = await c.env.DB
+      .prepare(`SELECT company_id, COUNT(*) AS n FROM ${t} GROUP BY company_id`)
+      .all<{ company_id: string; n: number }>();
+    for (const r of rows.results) counts.set(r.company_id, { ...counts.get(r.company_id), [t]: r.n });
+  }
+  const bytes = await c.env.DB
+    .prepare(`SELECT company_id, SUM(receipt_bytes) AS b FROM expenses GROUP BY company_id`)
+    .all<{ company_id: string; b: number }>();
+  const receiptBytes = new Map(bytes.results.map((r) => [r.company_id, r.b]));
+  return c.json({
+    companyCount: companies.results.length,
+    companies: companies.results.map((co) => ({
+      id: co.id,
+      name: co.name,
+      createdAt: co.created_at,
+      counts: Object.fromEntries(COUNTED.map((t) => [t, counts.get(co.id)?.[t] ?? 0])),
+      receiptBytes: receiptBytes.get(co.id) ?? 0,
+    })),
+  });
+});

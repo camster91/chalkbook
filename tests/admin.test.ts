@@ -141,3 +141,36 @@ describe('Turnstile on the sign-in link', () => {
     expect((await api('/api/auth/link', post({ email: 'a@b.ca', turnstileToken: 'tok' }))).status).toBe(403);
   });
 });
+
+describe('admin usage', () => {
+  it('non-admin is 403, no session is 401', async () => {
+    const { cookie } = await signUp();
+    expect((await api('/api/admin/usage', get(cookie))).status).toBe(403);
+    expect((await api('/api/admin/usage', get())).status).toBe(401);
+  });
+
+  it('lists every company with counts and receipt bytes, read-only', async () => {
+    const admin = await signUp({ isAdmin: true });
+    const other = await signUp();
+    const add = (sql: string, ...p: unknown[]) => env.DB.prepare(sql).bind(...p).run();
+    await add(`INSERT INTO contacts (id, company_id, name, type, created_at) VALUES ('c1', ?1, 'A', 'client', 'x')`, admin.companyId);
+    await add(`INSERT INTO contacts (id, company_id, name, type, created_at) VALUES ('c2', ?1, 'B', 'client', 'x')`, admin.companyId);
+    await add(`INSERT INTO expenses (id, company_id, expense_date, category, total_cents, receipt_bytes, created_at) VALUES ('e1', ?1, '2026-01-01', 'fuel', 100, 1500, 'x')`, other.companyId);
+    await add(`INSERT INTO expenses (id, company_id, expense_date, category, total_cents, receipt_bytes, created_at) VALUES ('e2', ?1, '2026-01-02', 'fuel', 100, 500, 'x')`, other.companyId);
+    const res = await api('/api/admin/usage', get(admin.cookie));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { companyCount: number; companies: any[] };
+    expect(body.companyCount).toBe(2);
+    const a = body.companies.find((c) => c.id === admin.companyId);
+    const o = body.companies.find((c) => c.id === other.companyId);
+    expect(a).toMatchObject({ name: 'Test Co', counts: { contacts: 2, expenses: 0, documents: 0 }, receiptBytes: 0 });
+    expect(typeof a.createdAt).toBe('string');
+    expect(o).toMatchObject({ counts: { contacts: 0, expenses: 2 }, receiptBytes: 2000 });
+    expect(Object.keys(o.counts).sort()).toEqual(['contacts', 'deposits', 'documents', 'expenses', 'jobs', 'payments', 'trips']);
+  });
+
+  it('is GET only', async () => {
+    const { cookie } = await signUp({ isAdmin: true });
+    expect((await api('/api/admin/usage', post({}, cookie))).status).toBe(404);
+  });
+});
