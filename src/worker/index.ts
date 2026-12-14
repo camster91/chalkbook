@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { requireUser, type AppEnv } from './auth/session';
+import { accountRoutes } from './routes/account';
 import { adminRoutes } from './routes/admin';
 import { authRoutes, meRoutes } from './routes/auth';
 import { companyRoutes } from './routes/company';
@@ -7,6 +8,8 @@ import { contactRoutes } from './routes/contacts';
 import { depositRoutes } from './routes/deposits';
 import { documentRoutes } from './routes/documents';
 import { expenseRoutes } from './routes/expenses';
+import { exportRoutes } from './routes/export';
+import { historyRoutes } from './routes/history';
 import { jobRoutes } from './routes/jobs';
 import { overviewRoutes } from './routes/overview';
 import { paymentRoutes } from './routes/payments';
@@ -15,7 +18,7 @@ import { reportRoutes } from './routes/reports';
 import { tripRoutes } from './routes/trips';
 import { htmlHeaders, originCheck } from './security';
 
-const app = new Hono<AppEnv>();
+export const app = new Hono<AppEnv>();
 
 app.use('*', htmlHeaders);
 app.use('*', originCheck);
@@ -40,6 +43,9 @@ app.route('/api/trips', tripRoutes);
 app.route('/api/reports', reportRoutes);
 app.route('/api', overviewRoutes);
 app.route('/api/admin', adminRoutes);
+app.route('/api/export', exportRoutes);
+app.route('/api/history', historyRoutes);
+app.route('/api', accountRoutes);
 
 // Unknown /api paths are JSON 404s; anything else is the React single-page app.
 app.notFound((c) => {

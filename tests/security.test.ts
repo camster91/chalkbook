@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
-import app from '../src/worker/index';
+import { app } from '../src/worker/index';
 import { HTML_SECURITY_HEADERS } from '../src/worker/security';
 import headersFile from '../src/web/public/_headers?raw';
 import { api, get, post, resetAuthState, signUp } from './helpers';

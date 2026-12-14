@@ -10,7 +10,20 @@ export interface CompanyDb {
   // statement, so two callers never get the same number. Fixed SQL keyed by this wrapper's own
   // company id (the companies row has no company_id column, so it cannot pass the check above).
   nextNumber(kind: 'invoice' | 'quote'): Promise<number>;
+  // Erases this company in one batch (one transaction): every row in every company table, then
+  // its user's sessions and sign-in tokens, its write counter, the user and the companies row.
+  // Fixed SQL keyed by this wrapper's own company id, like nextNumber. Account deletion only.
+  eraseCompany(): Promise<void>;
 }
+
+// Every table with a company_id column (tests/export.test.ts checks this against the schema).
+export const COMPANY_TABLES = [
+  'contacts', 'jobs', 'documents', 'document_lines', 'payments', 'expenses', 'trips', 'upload_links', 'deposits',
+  'audit_log', 'backup_log',
+] as const;
+
+// The rate_limits key of a company's write counter.
+export const writesKey = (companyId: string) => `writes:${companyId}`;
 
 export function newId(): string {
   return crypto.randomUUID();
@@ -135,6 +148,16 @@ export function companyDb(db: D1Database, companyId: string): CompanyDb {
         .first<{ n: number }>();
       if (!row) throw new Error('company not found');
       return row.n;
+    },
+    async eraseCompany() {
+      await db.batch([
+        ...COMPANY_TABLES.map((t) => prepare(`DELETE FROM ${t} WHERE company_id = ?1`, [])),
+        db.prepare(`DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE company_id = ?1)`).bind(companyId),
+        db.prepare(`DELETE FROM login_tokens WHERE email IN (SELECT email FROM users WHERE company_id = ?1)`).bind(companyId),
+        db.prepare(`DELETE FROM rate_limits WHERE key = ?1`).bind(writesKey(companyId)),
+        db.prepare(`DELETE FROM users WHERE company_id = ?1`).bind(companyId),
+        db.prepare(`DELETE FROM companies WHERE id = ?1`).bind(companyId),
+      ]);
     },
   };
 }

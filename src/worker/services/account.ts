@@ -1,0 +1,46 @@
+// DELETE /api/account: erases the company, its user and its files. Person only.
+import { bad } from '../company-fields';
+import type { CompanyRow } from '../company';
+import { logoKey } from '../logo';
+import type { CompanyDb } from '../tenant';
+import { fail, ok, type Actor, type Result } from './types';
+
+const R2_PAGE = 1000;
+
+export async function deleteAccount(
+  cdb: CompanyDb,
+  company: CompanyRow,
+  input: unknown,
+  actor: Actor,
+  bucket: R2Bucket,
+): Promise<Result<{ deleted: true }>> {
+  if (actor.actor !== 'user' || !actor.userId) return fail({ status: 403, error: 'person_only' });
+  if (company.id !== cdb.companyId) throw new Error('company mismatch');
+  const name = typeof input === 'object' && input !== null ? (input as Record<string, unknown>).confirmName : undefined;
+  if (typeof name !== 'string' || name !== company.name) return fail(bad('confirmName'));
+
+  // The database first, in one transaction: if it fails nothing is half-deleted.
+  await cdb.eraseCompany();
+
+  // Then the files. A file left behind by a failure here is unreachable (no row points at it);
+  // a half-deleted database would not be acceptable, so this order.
+  try {
+    await eraseFiles(bucket, cdb.companyId);
+  } catch (e) {
+    console.error('account files not fully erased', cdb.companyId, e instanceof Error ? e.message : 'error');
+  }
+  return ok({ deleted: true });
+}
+
+async function eraseFiles(bucket: R2Bucket, companyId: string): Promise<void> {
+  const prefix = `receipts/${companyId}/`;
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await bucket.list({ prefix, cursor, limit: R2_PAGE });
+    const keys = page.objects.map((o) => o.key).filter((k) => k.startsWith(prefix));
+    if (keys.length) await bucket.delete(keys);
+    if (!page.truncated) break;
+    cursor = page.cursor;
+  }
+  await bucket.delete(logoKey(companyId));
+}

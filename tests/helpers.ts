@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import app from '../src/worker/index';
+import { app } from '../src/worker/index';
 import { createSession } from '../src/worker/auth/session';
 import { setSetting } from '../src/worker/settings';
 import type { Province } from '../src/worker/tax/rates';
@@ -21,7 +21,7 @@ const mockEmail = {
   },
 };
 
-const testEnv = Object.assign(Object.create(env), { EMAIL: mockEmail }) as typeof env;
+export const testEnv = Object.assign(Object.create(env), { EMAIL: mockEmail }) as typeof env;
 
 let ipCounter = 0;
 
@@ -69,7 +69,7 @@ export function lastEmailToken(): string {
 
 export async function resetAuthState(): Promise<void> {
   sentEmails.length = 0;
-  for (const t of ['audit_log', 'document_lines', 'payments', 'expenses', 'trips', 'deposits', 'documents', 'jobs', 'contacts', 'sessions', 'login_tokens', 'rate_limits', 'users', 'companies', 'settings']) {
+  for (const t of ['audit_log', 'backup_log', 'upload_links', 'document_lines', 'payments', 'expenses', 'trips', 'deposits', 'documents', 'jobs', 'contacts', 'sessions', 'login_tokens', 'rate_limits', 'users', 'companies', 'settings']) {
     await env.DB.prepare(`DELETE FROM ${t}`).run();
   }
   await setSetting(env.DB, 'email_from', 'noreply@example.test');

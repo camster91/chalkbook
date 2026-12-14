@@ -11,7 +11,7 @@ import { fail, ok, type Result } from './types';
 
 type Query = Record<string, string | undefined>;
 
-const MESSAGES: Record<UnsupportedReason, string> = {
+export const MESSAGES: Record<UnsupportedReason, string> = {
   quick_method: `${APP_NAME} does not support the Quick Method yet.`,
   exempt_sales: `${APP_NAME} does not support sales with no GST/HST yet.`,
 };
