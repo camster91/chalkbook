@@ -15,20 +15,11 @@ export function normalizeEmail(v: unknown): string | null {
   return e.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? e : null;
 }
 
-// Per-email: count tokens issued in the last hour. A token lives 15 minutes, so those are the
-// rows whose expires_at is later than now - 45 minutes. Per-IP: fixed one-hour window counter.
+// Both limits are fixed one-hour windows kept as atomic upserts on rate_limits, so concurrent
+// requests cannot all read a low count. Per email (keyed by the email's hash): 5. Per IP: 20.
 // Returns false when the request is over a limit.
-async function withinLimits(db: D1Database, email: string, ip: string, now: number): Promise<boolean> {
-  const since = new Date(now - HOUR_MS + TOKEN_MINUTES * 60_000).toISOString();
+async function hit(db: D1Database, key: string, windowStart: string): Promise<number> {
   const row = await db
-    .prepare(`SELECT COUNT(*) AS n FROM login_tokens WHERE email = ?1 AND expires_at > ?2`)
-    .bind(email, since)
-    .first<{ n: number }>();
-  if ((row?.n ?? 0) >= EMAIL_LIMIT) return false;
-
-  const windowStart = new Date(Math.floor(now / HOUR_MS) * HOUR_MS).toISOString();
-  const key = `link-ip:${ip}`;
-  const hit = await db
     .prepare(
       `INSERT INTO rate_limits (key, window_start, count) VALUES (?1, ?2, 1)
        ON CONFLICT (key, window_start) DO UPDATE SET count = count + 1
@@ -36,7 +27,16 @@ async function withinLimits(db: D1Database, email: string, ip: string, now: numb
     )
     .bind(key, windowStart)
     .first<{ count: number }>();
-  return (hit?.count ?? 1) <= IP_LIMIT;
+  return row?.count ?? 1;
+}
+
+async function withinLimits(db: D1Database, email: string, ip: string, now: number): Promise<boolean> {
+  const windowStart = new Date(Math.floor(now / HOUR_MS) * HOUR_MS).toISOString();
+  const [emailCount, ipCount] = [
+    await hit(db, `link-email:${await sha256Hex(email)}`, windowStart),
+    await hit(db, `link-ip:${ip}`, windowStart),
+  ];
+  return emailCount <= EMAIL_LIMIT && ipCount <= IP_LIMIT;
 }
 
 export type LinkResult = 'sent' | 'limited';

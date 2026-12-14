@@ -82,8 +82,12 @@ function parseFields(body: unknown, partial: boolean): Partial<Fields> | Fail {
   } else if (!partial) return bad('gstRegistered');
 
   if (has('gstNumber') && b.gstNumber !== null) {
-    if (typeof b.gstNumber !== 'string' || b.gstNumber.trim().length > 40) return bad('gstNumber');
-    out.gstNumber = b.gstNumber.trim() || null;
+    // GST/HST program account format only (e.g. 123456789RT0001). A bare 9-digit number is
+    // refused, which also keeps social insurance numbers out.
+    if (typeof b.gstNumber !== 'string') return bad('gstNumber');
+    const compact = b.gstNumber.replace(/\s+/g, '');
+    if (compact && !/^\d{9}RT\d{4}$/.test(compact)) return bad('gstNumber');
+    out.gstNumber = compact || null;
   } else if (b.gstNumber === null) out.gstNumber = null;
 
   if (has('yearEndMonth')) {

@@ -33,6 +33,11 @@ function page(title: string, body: string): string {
     `<h1>${esc(APP_NAME)}</h1>${body}</body></html>`;
 }
 
+const BAD_LINK = page(
+  'Link not valid',
+  `<p>This sign-in link is not valid. It may have expired or already been used.</p><p><a href="/signin">Get a new link</a></p>`,
+);
+
 const PAGE_HEADERS = {
   'content-type': 'text/html; charset=utf-8',
   'cache-control': 'no-store',
@@ -44,11 +49,7 @@ const PAGE_HEADERS = {
 authRoutes.get('/verify', async (c) => {
   const token = c.req.query('token') ?? '';
   if (!(await isLinkValid(c.env.DB, token))) {
-    return c.html(
-      page('Link not valid', `<p>This sign-in link is not valid. It may have expired or already been used.</p><p><a href="/signin">Get a new link</a></p>`),
-      400,
-      PAGE_HEADERS,
-    );
+    return c.html(BAD_LINK, 400, PAGE_HEADERS);
   }
   return c.html(
     page(
@@ -64,7 +65,8 @@ authRoutes.get('/verify', async (c) => {
 // Step 2: the button posts the token. This uses it up and starts the session.
 authRoutes.post('/verify', async (c) => {
   let token = '';
-  if ((c.req.header('content-type') ?? '').includes('application/json')) {
+  const isJson = (c.req.header('content-type') ?? '').includes('application/json');
+  if (isJson) {
     const body = (await c.req.json().catch(() => null)) as { token?: unknown } | null;
     token = typeof body?.token === 'string' ? body.token : '';
   } else {
@@ -72,7 +74,7 @@ authRoutes.post('/verify', async (c) => {
     token = typeof form.token === 'string' ? form.token : '';
   }
   const userId = await verifyLink(c.env.DB, token);
-  if (!userId) return c.json({ error: 'invalid_token' }, 400);
+  if (!userId) return isJson ? c.json({ error: 'invalid_token' }, 400) : c.html(BAD_LINK, 400, PAGE_HEADERS);
   setSessionCookie(c, await createSession(c.env.DB, userId));
   return c.redirect('/', 302);
 });

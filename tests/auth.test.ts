@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { sha256Hex } from '../src/worker/auth/session';
 import { companyDb } from '../src/worker/tenant';
 import { APP_NAME } from '../src/shared/brand';
 import { api, get, lastEmailToken, post, resetAuthState, sentEmails, signInByLink, signUp, verifyGet, verifyPost } from './helpers';
@@ -70,6 +71,7 @@ describe('sign-in link', () => {
     await api('/api/auth/link', post({ email: 'a@b.ca' }));
     const token = lastEmailToken();
     const rows = await env.DB.prepare(`SELECT token_hash FROM login_tokens`).all<{ token_hash: string }>();
+    expect(rows.results[0].token_hash).toBe(await sha256Hex(token));
     expect(rows.results[0].token_hash).not.toBe(token);
     expect(sentEmails[0].subject).toContain(APP_NAME);
     expect(sentEmails[0].text).toContain(APP_NAME);
@@ -78,7 +80,17 @@ describe('sign-in link', () => {
     const login = await verifyPost(token);
     const raw = /cb_session=([^;]+)/.exec(login.headers.get('set-cookie')!)![1];
     const s = await env.DB.prepare(`SELECT id FROM sessions`).all<{ id: string }>();
-    expect(s.results[0].id).not.toBe(raw);
+    expect(s.results[0].id).toBe(await sha256Hex(raw));
+  });
+
+  it('a failed form POST returns the same HTML page as the GET; JSON keeps the JSON error', async () => {
+    const form = await verifyPost('0'.repeat(64));
+    expect(form.status).toBe(400);
+    expect(form.headers.get('content-type')).toContain('text/html');
+    expect(await form.text()).toContain('/signin');
+    const json = await api('/api/auth/verify', post({ token: '0'.repeat(64) }));
+    expect(json.status).toBe(400);
+    expect(await json.json()).toEqual({ error: 'invalid_token' });
   });
 
   it('a malformed token or missing token is 400', async () => {
@@ -92,6 +104,16 @@ describe('sign-in link', () => {
     }
     expect((await api('/api/auth/link', post({ email: 'rate@b.ca' }))).status).toBe(429);
     expect((await api('/api/auth/link', post({ email: 'other@b.ca' }))).status).toBe(200);
+  });
+
+  it('ten concurrent link requests for one email send at most five emails', async () => {
+    const results = await Promise.all(
+      Array.from({ length: 10 }, () => api('/api/auth/link', post({ email: 'burst@b.ca' }))),
+    );
+    const statuses = results.map((r) => r.status);
+    expect(statuses.filter((s) => s === 200).length).toBe(5);
+    expect(statuses.filter((s) => s === 429).length).toBe(5);
+    expect(sentEmails.length).toBe(5);
   });
 
   it('the 21st link request from one IP in an hour is 429', async () => {
@@ -218,6 +240,19 @@ describe('company setup', () => {
       const res = await api('/api/company', post({ ...setup, ...patch }, cookie));
       expect(res.status, JSON.stringify(patch)).toBe(422);
     }
+  });
+
+  it('gstNumber: spaces are removed, a bare 9-digit number and garbage are 422', async () => {
+    const cookie = await signInByLink('a@b.ca');
+    for (const bad of ['123456789', '123 456 789', 'hello', '123456789RT00', '123456789RT0001X']) {
+      const res = await api('/api/company', post({ ...setup, gstNumber: bad }, cookie));
+      expect(res.status, bad).toBe(422);
+      expect(await res.json()).toMatchObject({ error: 'invalid_input', field: 'gstNumber' });
+    }
+    expect((await api('/api/company', post({ ...setup, gstNumber: '123 456 789 RT 0001' }, cookie))).status).toBe(201);
+    expect(await (await api('/api/company', get(cookie))).json()).toMatchObject({ gstNumber: '123456789RT0001' });
+    const bad = await api('/api/company', post({ gstNumber: '987654321' }, cookie, 'PATCH'));
+    expect(bad.status).toBe(422);
   });
 
   it('hstFiling, usesQuickMethod and allSalesTaxable round-trip through GET and PATCH', async () => {
