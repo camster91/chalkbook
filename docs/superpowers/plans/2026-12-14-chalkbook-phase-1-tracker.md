@@ -34,7 +34,13 @@
 - **Rulebook:** https://claude.ai/artifact/Jwrf8gBjFdE4Hgv8udGaXM ("Chalkbook Canada rulebook"). Its "Phase 1 must-haves" list is binding on this plan.
 - API keys and settings (Google client ID and secret, email "from" address) are entered on the in-app admin page and stored in the `settings` table. Never as Cloudflare secrets.
 - Keep it simple: no settings screens beyond Company and Admin, no feature flags, no roles. One login per company.
-- Phone first. Every screen must work at 375 px wide. Bottom bar: Home, Jobs, Money, More.
+- **Brand.** The product name is "Sprig" (working name; a trademark and domain decision is pending). It appears in code only as `APP_NAME` exported from `src/shared/brand.ts`. Every fixed notice string in this plan that says "Chalkbook" uses `APP_NAME` instead. Repo, folder and file names stay `chalkbook`.
+- **Design source of truth.** `docs/design/Sprig.html` (the app mock) and `docs/design/Sprig-Design-System.html` (tokens, `sp-` components, usage rules). The web app must look like the mock and use only design-system tokens and `sp-` components. Where this plan's earlier wording about screens conflicts with the design files, the design files win.
+- **Layout (from the mock).** Fixed left sidebar 222 px wide (190 px under 1150 px); under 980 px the sidebar becomes a drawer opened from a menu button; content column max 1420 px. Every screen must work at 375 px wide. Touch targets 44 px or larger.
+- **Menu.** Sidebar group WORKSPACE: Overview, Invoices, Expenses, Jobs. Group MANAGE: Clients, Reports. Bottom of sidebar: Settings, Help. Top bar: menu button (drawer), Search with Ctrl/Cmd+K, notifications bell, user avatar and name. There are no Accounts or Transactions pages in phase 1 (no bank data until phase 3).
+- **Themes.** Light and dark, from the design system's `modes` values. Default follows `prefers-color-scheme`; a toggle in Settings stores the choice in `localStorage` inside try/catch.
+- **Accessibility rules from the design system.** A visible label for every input; status always has a text label, never colour alone; `aria-current` on the current nav link; errors connected with `aria-describedby`; focus ring visible; Escape closes dialogs and restores focus; honour `prefers-reduced-motion`.
+- **Invoice display status.** `Draft` (draft), `Pending` (sent or partial, not past due), `Overdue` (sent or partial and `due_date` earlier than today in the company's local date), `Paid`, `Void`. Quotes show `Draft`, `Sent`, `Accepted`, `Declined`. The API returns this as `displayStatus`; the stored `status` values do not change.
 - Company rows carry `country` ('CA'), `currency` ('CAD') and `distance_unit` ('km') so the US can be added later. Nothing reads them yet.
 - Dates are `YYYY-MM-DD` strings in the company's local date. Timestamps are ISO 8601 UTC.
 
@@ -312,6 +318,9 @@ expect(kmRate(2030, 'ON').rateYear).toBe(2026);
 
 ### Task 6: Quotes, invoices, payments, client link, PDF
 
+**Design additions:** New migration `migrations/0002_due_date.sql` adds `documents.due_date TEXT` (nullable). Document body takes `dueDate?`; for an invoice it defaults to `issueDate` plus 30 days; it must not be earlier than `issueDate` (422). Every document response includes `dueDate` and `displayStatus` per Global Constraints. `GET /api/documents` accepts `displayStatus=`, `q=` (matches number, client name, notes) and `sort=client|amount|due|number` with `dir=asc|desc`. The public page and PDF show the due date. Tests: default due date; `displayStatus` is `Overdue` the day after `dueDate` and `Pending` on it; `Paid` overrides overdue; filter and sort return the expected order.
+
+
 **Rulebook additions:**
 - Locking replaces the earlier "has payments" rule: `PATCH` on an invoice that is not `draft` is 409 `locked`. `POST /:id/void` on an invoice with payments is 409 `has_payments`. Replace the test "an invoice with a payment cannot be edited, only voided" with: a sent invoice PATCH is 409 `locked`; a sent invoice with no payments can be voided; one with a payment cannot until the payment is deleted.
 - A document for a client with `country != 'CA'` is 422 `foreign_client_unsupported` (test).
@@ -410,6 +419,14 @@ it('rejects zero and negative amounts', async () => { /* 422 */ });
 
 ### Task 8: Home numbers, HST summary, subcontractor totals
 
+**Design additions (the mock's Overview, search and bell):**
+- `GET /api/overview?range=1|3|6` (months, default 1; the current calendar month counts as month 1) returns `{ owedToYouCents, overdueCents, depositsHeldCents, income: { cents, prevCents }, expenses: { cents, prevCents }, hstSetAsideCents, unconfirmedCount, smallSupplier? }`. Income is payments by `paid_date`; expenses are expenses by `expense_date`; `prevCents` is the same-length period immediately before. This replaces `GET /api/home` (do not build both).
+- `GET /api/cashflow?months=3|6|12` returns `[{ month: 'YYYY-MM', inCents, outCents }]`, oldest first, always exactly that many rows with zeros for empty months.
+- `GET /api/search?q=` (2 to 60 characters, else 422) returns up to 20 results `{ kind: 'client'|'invoice'|'quote'|'expense'|'job', id, title, subtitle, amountCents? }` matching client name, document number, job name and expense seller, case-insensitive. Escape `%` and `_` in the query. Run one scoped query per kind (the company-scope check rejects `OR`).
+- `GET /api/notifications` returns a computed list, newest first: one item per overdue invoice, one for AI entries waiting for an OK (when `unconfirmedCount > 0`), one when `smallSupplier.status` is `near`, `over_quarter` or `over_four_quarters`, one per expense flagged `needs_gst_number`. Each item is `{ kind, title, body, link }`. `POST /api/notifications/seen` stores `users.notifications_seen_at` (add the column in `migrations/0003_notifications_seen.sql`); the list response includes `unseen: boolean`.
+- Tests: overview income counts a payment in range and excludes one the day before the range; `prevCents` matches the prior period; cashflow returns exactly 6 rows with zeros; search finds an invoice by number and a client by partial name, does not return another company's rows, and treats `%` literally; notifications list an overdue invoice and flip `unseen` to false after seen.
+
+
 **Rulebook additions:**
 - `hstSummary` gains `supported: boolean` and `reason: 'quick_method' | 'exempt_sales' | null`. When the company has `uses_quick_method = 1` or `all_sales_taxable = 0`, it returns `supported: false`, the reason, and zeros. The UI then shows "Chalkbook does not support the Quick Method yet." or "Chalkbook does not support sales with no GST/HST yet." Tests for both.
 - New file `src/worker/tax/threshold.ts`:
@@ -494,6 +511,9 @@ export function subTotals(cdb: CompanyDb, year: number):
 
 ### Task 10: MCP server for Claude and ChatGPT
 
+**Design additions:** Add tools `get_overview`, `get_cashflow` and `search` (same shapes as the API, money as dollar strings). Replace `get_home` with `get_overview`.
+
+
 **Rulebook additions:** Add tools `list_deposits`, `create_deposit`, `apply_deposit`, `get_history`. `create_expense` takes `confirmDuplicate`. `create_contact` rejects any `sin` field. The consent page shows, above the approve button: "Connecting an AI app sends your business records to that AI company under your own account with them." Add `GET /api/connections` and `DELETE /api/connections/:id` (session only) to list and revoke issued tokens; a revoked token gets 401 on the next tool call (test).
 
 
@@ -545,46 +565,59 @@ it('rejects text/plain with 415 and a 3 MB image with 413', async () => {});
 
 ---
 
-### Task 11: Web app shell, sign-up, Home
+### Task 11: Sprig design system, app shell, sign-in, setup, Overview
 
 **Files:**
-- Create: `src/web/main.tsx`, `src/web/api.ts`, `src/web/money.ts`, `src/web/components/{BottomBar,Money,Notice}.tsx`, `src/web/pages/{SignIn,Setup,Home,More,Admin}.tsx`
-- Test: `src/web/money.test.ts`, `src/web/pages/Setup.test.tsx`
+- Create: `src/shared/brand.ts`, `src/web/styles/tokens.css`, `src/web/styles/sprig.css`, `src/web/fonts/*` (DM Sans 400 and 700 plus `OFL.txt`), `src/web/main.tsx`, `src/web/api.ts`, `src/web/money.ts`, `src/web/theme.ts`, `src/web/components/{Sidebar,Topbar,SearchDialog,NotificationsMenu,Dialog,Toast,Badge,Icon,BarChart,Sparkline,Notice,EmptyState}.tsx`, `src/web/pages/{SignIn,Setup,Overview}.tsx`
+- Test: `src/web/money.test.ts`, `src/web/pages/Setup.test.tsx`, `src/web/components/Sidebar.test.tsx`, `src/web/components/BarChart.test.tsx`
 
 **Interfaces:**
-- Produces: `api<T>(path: string, init?: RequestInit): Promise<T>` (throws `ApiError` with `status` and `error`; on 401 routes to `/signin`; on 409 `needs_company` routes to `/setup`). `formatCents(cents: number): string` gives `$1,234.50`. `parseDollars(input: string): number | null` gives cents (`"12.5"` is 1250, `"1,234"` is 123400, `"abc"` is null, more than two decimals is null).
-- Routes: `/signin`, `/setup`, `/` (Home), `/jobs`, `/money`, `/more`, `/admin` (admins only, linked from More).
-- Use the `frontend-design` skill for the look. Home shows the four numbers from `/api/home` and three large buttons: "New quote", "Snap receipt", "Log trip".
-- Setup shows the GST-only notice from Global Constraints when the chosen province is BC, SK, MB or QC, and hides the GST/HST number field when "Registered for GST/HST" is off.
+- Consumes: `/api/me`, `/api/auth/*`, `/api/company`, `/api/overview`, `/api/cashflow`, `/api/search`, `/api/notifications`, `/api/documents?displayStatus=`.
+- Produces:
+  - `APP_NAME = 'Sprig'` in `src/shared/brand.ts`.
+  - `tokens.css`: every `core` value and both `modes` (light, dark) from `docs/design/Sprig-Design-System.html` as CSS custom properties named `--sp-<token>`, copied exactly. Dark applies under `[data-theme="dark"]` and under `prefers-color-scheme: dark` when no `data-theme` is set.
+  - `sprig.css`: the design system's `sp-` component rules (`sp-button`, `sp-card`, `sp-field`, `sp-input`, `sp-badge`, `sp-chip`, `sp-table`, `sp-dialog`, `sp-toast`, `sp-notice`, `sp-tabs`, `sp-segment`, `sp-nav`, `sp-skeleton`, `sp-art` and the rest) ported verbatim, plus the app-shell layout rules from `docs/design/Sprig.html` (sidebar, top bar, `stats`, `grid`, `card`, `hero`, `entry`).
+  - Fonts: extract DM Sans regular and bold from the base64 data in the design files into `src/web/fonts/` as files; do not inline base64 in CSS. Keep the OFL licence text from the end of `Sprig.html`.
+  - `api<T>(path, init?)` throwing `ApiError { status, error }`; 401 routes to `/signin`; 409 `needs_company` routes to `/setup`.
+  - `formatCents(cents): string` gives `$1,234.50` (en-CA). `parseDollars(input): number | null` (`"12.5"` is 1250, `"1,234"` is 123400, `"abc"` is null, more than two decimals is null).
+  - `<BarChart months={[{month,inCents,outCents}]} />` renders paired bars as buttons with an accessible label per month and a "Show as table" control that swaps to an `sp-table` of the same numbers.
+  - Routes: `/signin`, `/setup`, `/` (Overview), `/invoices`, `/expenses`, `/jobs`, `/clients`, `/reports`, `/settings`.
+- Overview, matching the mock's structure: greeting line with the period select (This month, Last 3 months, Last 6 months) and a primary "New invoice" button; three stat cards (hero card with the landscape art showing **Owed to you** and a "View invoices" button, an Income card and an Expenses card each with amount, trend vs the prior period and a sparkline); a Cash flow card (3, 6, 12 months); an Invoices card (outstanding total and the three most urgent invoices); a Recent activity card (latest payments and expenses). No "Total balance", no bank accounts.
+- When `hstSetAsideCents > 0` the Overview shows it as a line under the stat cards. When `unconfirmedCount > 0` it shows an `sp-notice`: "N entries added by AI need your OK" linking to the review list. For an unregistered company with `smallSupplier.status` not `under`, an `sp-notice` states the amount and dates.
+- Setup shows the GST-only notice from Global Constraints when the chosen province is BC, SK or MB, has no Quebec option, hides the GST/HST number field when "Registered for GST/HST" is off, and asks the three rulebook questions (filing frequency, Quick Method, everything taxable) under a "More about your business" disclosure with defaults annual, no, yes.
+- Search dialog opens with Ctrl/Cmd+K and from the top bar, debounces 200 ms, lists results from `/api/search`, and shows "No matches" when empty.
 
-- [ ] **Step 1: Write the failing tests:** `parseDollars` and `formatCents` cases above; Setup renders the PST/QST notice for BC and not for ON; Setup hides the number field when not registered.
-- [ ] **Step 2: Run** `npx vitest run src/web`. Expected: FAIL.
-- [ ] **Step 3: Implement** the shell and pages.
-- [ ] **Step 4: Run.** Expected: PASS. Then `npm run dev` and check sign-in, setup and Home at 375 px wide.
-- [ ] **Step 5: Commit** `git commit -m "web shell, sign-in, setup, home, admin"`.
+- [ ] **Step 1: Write the failing tests:** `parseDollars` and `formatCents` cases above; Setup shows the notice for BC and not for ON, lists no Quebec option, hides the number field when not registered; Sidebar marks the current route with `aria-current="page"` and lists exactly Overview, Invoices, Expenses, Jobs, Clients, Reports; BarChart renders one labelled button per month and the table view shows the same dollar values.
+- [ ] **Step 2: Run** `npx vitest run --project web`. Expected: FAIL.
+- [ ] **Step 3: Implement** tokens, component styles, shell, and the three pages.
+- [ ] **Step 4: Run.** Expected: PASS. Then `npm run dev`, open the app beside `docs/design/Sprig.html` at 1440, 980, 760 and 375 px wide in light and dark, and fix visible differences in spacing, colour, radius and type.
+- [ ] **Step 5: Commit** `git commit -m "sprig design system, app shell, sign-in, setup, overview"`.
 
 ---
 
 ### Task 12: Web app working screens
 
 **Files:**
-- Create: `src/web/pages/{Jobs,JobDetail,DocumentEditor,ReceiptForm,TripForm,Contacts,Money,ExportAccount}.tsx`, `src/web/shrinkImage.ts`
-- Test: `src/web/pages/DocumentEditor.test.tsx`, `src/web/shrinkImage.test.ts`
+- Create: `src/web/pages/{Invoices,DocumentEditor,DocumentView,Expenses,ExpenseForm,TripForm,Jobs,JobDetail,Clients,ClientDetail,Reports,Settings,ReviewAi,Admin}.tsx`, `src/web/shrinkImage.ts`
+- Test: `src/web/pages/DocumentEditor.test.tsx`, `src/web/pages/Invoices.test.tsx`, `src/web/shrinkImage.test.ts`
 
 **Interfaces:**
-- Consumes: `api`, `formatCents`, `parseDollars`, all `/api` routes from Tasks 5 to 9.
+- Consumes: `api`, `formatCents`, `parseDollars`, the Task 11 components, all `/api` routes from Tasks 5 to 10.
 - Produces: `shrinkImage(file: File): Promise<Blob>` returns a JPEG, longest side at most 1600 px, quality 0.7.
-- Screens match the spec's Screens table. Money tab lists invoices (with unpaid first) and expenses, and links to the HST summary. Export and account sits under More.
-- DocumentEditor shows a live total preview. The preview is for display only; the saved numbers always come from the API response.
-- Any expense with `flags` including `needs_gst_number` shows: "Add the seller's GST/HST number to claim this tax back."
-- Rows with `confirmedAt: null` show an "Added by AI" badge. When `unconfirmedCount > 0`, Home shows "N entries added by AI need your OK" linking to a review list with "OK" per row and "OK all".
-- More has a "Connect Claude or ChatGPT" page showing the MCP address (`https://<host>/mcp`) with a copy button and three plain steps.
+- Invoices: the design system's "Invoice register" pattern. Tabs for Invoices and Quotes; search box; status filter chips (independent, reversible); sortable by client, amount and due date; rows show client, number, due or paid date, amount and a status badge with text. Deposits held are listed under a "Deposits" tab with an "Apply to invoice" action.
+- DocumentEditor: the design system's "New invoice" compose pattern in a dialog on desktop and full screen under 760 px. Fields: client (with "add new"), optional job, issue date, due date, line items, notes. It shows a live total preview for display only; saved numbers always come from the API response. A sent invoice opens read-only in DocumentView with "Mark paid", "Copy client link", "Download PDF" and "Void". For a company in BC, SK or MB the GST-only notice shows above the total.
+- Expenses: list with category filter and month total; "Snap receipt" opens ExpenseForm (photo, amount, tax, seller, seller GST/HST number, category, job, paid personally). A Trips tab lists trips with the year's km and value. An expense with `flags` including `needs_gst_number` shows "Add the seller's GST/HST number to claim this tax back." One with `possible_duplicate` shows "This looks like a receipt you already entered."
+- Jobs and JobDetail: jobs with status and profit; detail lists the job's quotes, invoices, payments, expenses and trips.
+- Clients and ClientDetail: clients and subcontractors (segmented control), each with its documents or payments. No field for a social insurance number.
+- Reports: Cash flow (BarChart with table view), HST summary for a chosen period (with the "Check these numbers" notice, the unconfirmed count, and the "not supported yet" messages), Mileage, Subcontractor totals, and "Bookkeeper pack" download.
+- Settings: company details and the three rulebook questions; theme toggle; "Connect Claude or ChatGPT" (MCP address with copy button, three plain steps, the data notice, and the list of connections with Disconnect); "Review AI entries" (rows with OK and "OK all"); download all data; delete account; Admin (admins only).
+- Rows with `confirmedAt: null` show an "Added by AI" badge everywhere they appear. Every record's detail view has a "History" link showing its audit rows.
 
-- [ ] **Step 1: Write the failing tests:** DocumentEditor shows the server's `taxCents` and `totalCents` after save, not its own preview; DocumentEditor on an invoice with payments shows "Void" and no "Save"; `shrinkImage` of a 4000 x 3000 image returns a JPEG no larger than 1600 px on its long side.
+- [ ] **Step 1: Write the failing tests:** DocumentEditor shows the server's `taxCents` and `totalCents` after save, not its own preview; DocumentView of a sent invoice has no editable fields and offers Void; Invoices filters by the Overdue chip and sorts by amount; `shrinkImage` of a 4000 x 3000 image returns a JPEG no larger than 1600 px on its long side.
 - [ ] **Step 2: Run.** Expected: FAIL.
-- [ ] **Step 3: Implement** the screens.
-- [ ] **Step 4: Run.** Expected: PASS. Then walk this path by hand at 375 px wide: sign up, add client, add job, quote, convert, send, open client link, mark paid, snap receipt, log trip, HST summary, download pack.
-- [ ] **Step 5: Commit** `git commit -m "jobs, documents, receipts, trips, contacts, money, export screens"`.
+- [ ] **Step 3: Implement** the screens. If this task's diff passes about 2,500 lines, stop after Invoices, DocumentEditor, DocumentView and Expenses, commit, and report DONE_WITH_CONCERNS so the rest is dispatched as a second task.
+- [ ] **Step 4: Run.** Expected: PASS. Then walk this path by hand at 1440 and 375 px wide: sign up, add client, quote, convert, send, open client link, mark paid, snap receipt, log trip, HST summary, download pack, connect page.
+- [ ] **Step 5: Commit** `git commit -m "invoices, expenses, jobs, clients, reports, settings screens"`.
 
 ---
 
