@@ -1,0 +1,54 @@
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { App } from './App';
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+function mockApi(routes: Record<string, () => Response>) {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => (routes[url.split('?')[0]] ?? (() => json(200, [])))()));
+}
+
+const renderAt = (path: string) => render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe('App routes', () => {
+  it('a signed-out visit goes to the sign-in page', async () => {
+    mockApi({ '/api/me': () => json(401, { error: 'unauthorized' }), '/api/auth/options': () => json(200, { google: false }) });
+    renderAt('/');
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Sign in to Sprig' })).toBeTruthy());
+    expect(screen.queryByRole('button', { name: 'Sign in with Google' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Sign in with Google' })).toBeNull();
+  });
+
+  it('a signed-in person with no company goes to setup', async () => {
+    mockApi({ '/api/me': () => json(200, { id: 'u', email: 'a@b.ca', companyId: null, isAdmin: false }) });
+    renderAt('/');
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Set up your business' })).toBeTruthy());
+  });
+
+  it('Google sign-in shows only when it is set up', async () => {
+    mockApi({ '/api/auth/options': () => json(200, { google: true }) });
+    renderAt('/signin');
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Sign in with Google' }).getAttribute('href')).toBe('/api/auth/google/start'));
+  });
+
+  it('an unknown page inside the app shows Page not found; Task 12 pages show their title', async () => {
+    mockApi({
+      '/api/me': () => json(200, { id: 'u', email: 'a@b.ca', companyId: 'c', isAdmin: false }),
+      '/api/company': () => json(200, { name: 'Maple Plumbing' }),
+      '/api/notifications': () => json(200, { items: [], unseen: false }),
+    });
+    renderAt('/to-confirm');
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Page not found' })).toBeTruthy());
+    cleanup();
+    renderAt('/jobs');
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Jobs' })).toBeTruthy());
+    expect(screen.getByRole('link', { name: 'Jobs' }).getAttribute('aria-current')).toBe('page');
+  });
+});

@@ -1,0 +1,68 @@
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Overview } from './Overview';
+
+const base = {
+  owedToYouCents: 845000, overdueCents: 280000, depositsHeldCents: 0,
+  income: { cents: 2422000, prevCents: 2155000 }, expenses: { cents: 842000, prevCents: 876000 },
+  hstSetAsideCents: 0, unconfirmedCount: 0,
+};
+
+function mockApi(overview: Record<string, unknown>) {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    const path = url.split('?')[0];
+    const body =
+      path === '/api/overview' ? { ...base, ...overview }
+      : path === '/api/cashflow' ? [{ month: '2026-11', inCents: 2155000, outCents: 876000 }, { month: '2026-12', inCents: 2422000, outCents: 842000 }]
+      : [];
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  }));
+}
+
+const renderIt = () => render(<MemoryRouter><Overview companyName="Maple Plumbing" /></MemoryRouter>);
+
+beforeEach(() => vi.unstubAllGlobals());
+afterEach(cleanup);
+
+describe('Overview', () => {
+  it('shows Owed to you, income and expenses with the trend, and no balance or accounts', async () => {
+    mockApi({});
+    renderIt();
+    await waitFor(() => expect(screen.getAllByText('$8,450.00').length).toBeGreaterThan(0));
+    expect(screen.getByText('$24,220.00')).toBeTruthy();
+    expect(screen.getByText('$8,420.00')).toBeTruthy();
+    expect(screen.getByText('$2,800.00 of it is overdue')).toBeTruthy();
+    expect(screen.getByRole('link', { name: /View invoices/ }).getAttribute('href')).toBe('/invoices');
+    expect(document.body.textContent).not.toMatch(/Total balance|accounts/i);
+    expect(screen.queryByText(/Set aside/)).toBeNull();
+    expect(screen.queryByText(/added by AI/)).toBeNull();
+  });
+
+  it('shows the AI notice linking to /to-confirm and the tax set-aside line', async () => {
+    mockApi({ unconfirmedCount: 3, hstSetAsideCents: 214050 });
+    renderIt();
+    await waitFor(() => expect(screen.getByText(/3 entries added by AI need your OK/)).toBeTruthy());
+    expect(screen.getByRole('link', { name: 'Check them now' }).getAttribute('href')).toBe('/to-confirm');
+    expect(screen.getByText('Set aside $2,140.50 for GST/HST this filing period.')).toBeTruthy();
+  });
+
+  it('states the small supplier amount and dates when sales pass $30,000', async () => {
+    mockApi({
+      smallSupplier: { status: 'over_four_quarters', thisQuarterCents: 900000, lastFourQuartersCents: 3120000, chargeFrom: '2027-02-01', registerBy: '2027-03-02' },
+    });
+    renderIt();
+    await waitFor(() => expect(screen.getByText(/Your sales passed \$30,000/)).toBeTruthy());
+    const text = screen.getByText(/Your sales passed \$30,000/).textContent!;
+    expect(text).toContain('$31,200.00');
+    expect(text).toContain('Feb 1, 2027');
+    expect(text).toContain('Mar 2, 2027');
+  });
+
+  it('shows nothing about the small supplier figure while under', async () => {
+    mockApi({ smallSupplier: { status: 'under', thisQuarterCents: 0, lastFourQuartersCents: 0, chargeFrom: null, registerBy: null } });
+    renderIt();
+    await waitFor(() => expect(screen.getByText('$24,220.00')).toBeTruthy());
+    expect(screen.queryByText(/30,000/)).toBeNull();
+  });
+});

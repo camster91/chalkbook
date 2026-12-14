@@ -1,3 +1,210 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link, Outlet, Route, Routes, useLocation, useNavigate, useOutletContext } from 'react-router';
+import { APP_NAME } from '../shared/brand';
+import { api, ApiError, setNavigator } from './api';
+import { Dialog } from './components/Dialog';
+import { Icon } from './components/Icon';
+import { Notice } from './components/Notice';
+import { NotificationsMenu } from './components/NotificationsMenu';
+import { SearchDialog } from './components/SearchDialog';
+import { Sidebar } from './components/Sidebar';
+import { ToastProvider } from './components/Toast';
+import { Topbar } from './components/Topbar';
+import { NotFound } from './pages/NotFound';
+import { Overview } from './pages/Overview';
+import { Placeholder } from './pages/Placeholder';
+import { SignIn } from './pages/SignIn';
+import { Setup } from './pages/Setup';
+
+interface Me {
+  id: string;
+  email: string;
+  companyId: string | null;
+  isAdmin: boolean;
+}
+
+type Open = 'search' | 'notifications' | 'help' | 'account' | null;
+
+// The signed-in frame: sidebar, top bar, and the page in the content column.
+function Shell() {
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const [me, setMe] = useState<Me | null>(null);
+  const [companyName, setCompanyName] = useState('');
+  const [drawer, setDrawer] = useState(false);
+  const [open, setOpen] = useState<Open>(null);
+  const [unseen, setUnseen] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let gone = false;
+    (async () => {
+      const u = await api<Me>('/api/me');
+      if (gone) return;
+      if (!u.companyId) {
+        navigate('/setup', { replace: true });
+        return;
+      }
+      const company = await api<{ name: string }>('/api/company');
+      if (gone) return;
+      setCompanyName(company.name);
+      setMe(u);
+      // The bell dot is a nicety: a failure here never blocks the app.
+      api<{ unseen: boolean }>('/api/notifications')
+        .then((n) => !gone && setUnseen(n.unseen))
+        .catch(() => {});
+    })().catch((e) => {
+      // 401 and needs_company have already moved the person on.
+      if (!gone && !(e instanceof ApiError && (e.status === 401 || e.error === 'needs_company'))) setFailed(true);
+    });
+    return () => {
+      gone = true;
+    };
+  }, [navigate]);
+
+  // Close the drawer on navigation, when the window grows past the drawer breakpoint, and on a
+  // press outside it (the rest of the page is inert while it is open).
+  useEffect(() => setDrawer(false), [pathname]);
+  useEffect(() => {
+    const wide = window.matchMedia('(min-width: 981px)');
+    const onChange = () => wide.matches && setDrawer(false);
+    wide.addEventListener('change', onChange);
+    return () => wide.removeEventListener('change', onChange);
+  }, []);
+  useEffect(() => {
+    if (!drawer) return;
+    const onDown = (e: PointerEvent) => {
+      if (!document.getElementById('sidebar')?.contains(e.target as Node)) setDrawer(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [drawer]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setOpen('search');
+      } else if (e.key === 'Escape' && drawer) {
+        setDrawer(false);
+        document.querySelector<HTMLElement>('.topbar .menu')?.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [drawer]);
+
+  const close = useCallback(() => setOpen(null), []);
+  const seen = useCallback(() => setUnseen(false), []);
+
+  async function signOut() {
+    await api('/api/auth/logout', { method: 'POST', body: {} }).catch(() => {});
+    navigate('/signin', { replace: true });
+  }
+
+  if (failed) {
+    return (
+      <main className="centred">
+        <div className="card">
+          <Notice tone="negative">
+            {APP_NAME} could not load. Check your connection and try again.
+          </Notice>
+          <button type="button" className="sp-button" style={{ marginTop: 16 }} onClick={() => window.location.reload()}>
+            Try again
+          </button>
+        </div>
+      </main>
+    );
+  }
+
+  if (!me) {
+    return (
+      <div className="centred" aria-busy="true">
+        <span className="sp-spinner" aria-label="Loading" />
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <Sidebar companyName={companyName} open={drawer} onClose={() => setDrawer(false)} onHelp={() => setOpen('help')} />
+      <div className="shell-main" inert={drawer || undefined}>
+        <Topbar
+          email={me.email}
+          unseen={unseen}
+          menuOpen={drawer}
+          onMenu={() => setDrawer(true)}
+          onSearch={() => setOpen('search')}
+          onBell={() => setOpen('notifications')}
+          onProfile={() => setOpen('account')}
+        />
+        <main className="wrap" id="main">
+          <Outlet context={{ companyName }} />
+        </main>
+      </div>
+      <SearchDialog open={open === 'search'} onClose={close} />
+      <NotificationsMenu open={open === 'notifications'} onClose={close} onSeen={seen} />
+      <Dialog open={open === 'help'} title="Help" onClose={close}>
+        <p style={{ lineHeight: 1.6 }}>
+          Press {navigator.userAgent.includes('Mac') ? '⌘' : 'Ctrl'} + K to search clients, invoices, jobs and expenses.
+          Choose a bar in Cash flow to see that month’s exact numbers, or show the chart as a table.
+        </p>
+        <p style={{ lineHeight: 1.6, marginTop: 12 }}>
+          {APP_NAME} is a bookkeeping tool. Check your numbers before you file.
+        </p>
+      </Dialog>
+      <Dialog open={open === 'account'} title="Account" onClose={close}>
+        <p className="sp-muted" style={{ overflowWrap: 'anywhere' }}>
+          Signed in as {me.email}
+        </p>
+        <div className="menu-list" style={{ marginTop: 12 }}>
+          <Link to="/settings" className="sp-nav" onClick={close}>
+            <Icon name="settings" />
+            Settings
+          </Link>
+          <button type="button" className="sp-nav" onClick={signOut}>
+            <Icon name="log-out" />
+            Sign out
+          </button>
+        </div>
+      </Dialog>
+    </>
+  );
+}
+
+// The company name comes from the shell, so Overview itself needs no router context.
+function OverviewRoute() {
+  const { companyName } = useOutletContext<{ companyName: string }>();
+  return <Overview companyName={companyName} />;
+}
+
+// Lets api() send people to /signin or /setup without a full page load.
+function NavigatorBridge() {
+  const navigate = useNavigate();
+  useEffect(() => setNavigator((path) => navigate(path, { replace: true })), [navigate]);
+  return null;
+}
+
 export function App() {
-  return <h1>Chalkbook</h1>;
+  return (
+    <ToastProvider>
+      <NavigatorBridge />
+      <Routes>
+        <Route path="/signin" element={<SignIn />} />
+        <Route path="/setup" element={<Setup />} />
+        <Route element={<Shell />}>
+          <Route index element={<OverviewRoute />} />
+          {/* Task 12: these placeholders are replaced by the real pages. */}
+          <Route path="invoices" element={<Placeholder title="Invoices" />} />
+          <Route path="invoices/new" element={<Placeholder title="New invoice" />} />
+          <Route path="expenses" element={<Placeholder title="Expenses" />} />
+          <Route path="jobs" element={<Placeholder title="Jobs" />} />
+          <Route path="clients" element={<Placeholder title="Clients" />} />
+          <Route path="reports" element={<Placeholder title="Reports" />} />
+          <Route path="settings" element={<Placeholder title="Settings" />} />
+          <Route path="*" element={<NotFound />} />
+        </Route>
+      </Routes>
+    </ToastProvider>
+  );
 }
