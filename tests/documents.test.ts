@@ -471,7 +471,7 @@ describe('public link', () => {
     expect(res.headers.get('x-robots-tag')).toBe('noindex');
     expect(res.headers.get('content-security-policy')).toContain("default-src 'self'");
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
-    expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(res.headers.get('referrer-policy')).toBe('same-origin');
     const html = await res.text();
     for (const s of [
       'Best Plumbing', '123456789RT0001', 'INV-0001', 'Ann Client', 'Install sink', '2026-06-01', '2099-07-01',

@@ -19,7 +19,7 @@ describe('the consent page', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-security-policy')).toBe(CSP);
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
-    expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(res.headers.get('referrer-policy')).toBe('same-origin');
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt; Bot');
     expect(html).not.toContain('<script');
     expect(html).toContain('client.example');

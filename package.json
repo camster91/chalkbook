@@ -7,7 +7,8 @@
     "dev": "wrangler dev",
     "build:web": "vite build",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "e2e": "node tests/e2e/smoke.mjs"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "^1.4.2",
@@ -30,6 +31,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "jsdom": "^31.3.0",
+    "playwright-core": "^1.63.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.3",
     "vitest": "^5.1.2",

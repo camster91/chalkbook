@@ -55,7 +55,7 @@ const BAD_LINK = page(
 const PAGE_HEADERS = {
   'content-type': 'text/html; charset=utf-8',
   'cache-control': 'no-store',
-  'referrer-policy': 'no-referrer',
+  'referrer-policy': 'same-origin',
 };
 
 // Step 1: opening the link only shows a button. It does not use up the token, so a mail

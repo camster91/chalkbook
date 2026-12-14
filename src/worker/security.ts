@@ -30,7 +30,10 @@ export const CSP =
 export const HTML_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'Content-Security-Policy': CSP,
   'X-Content-Type-Options': 'nosniff',
-  'Referrer-Policy': 'no-referrer',
+  // same-origin, not no-referrer: under no-referrer browsers send `Origin: null` on our own form
+  // posts (magic-link verify, consent, upload) and originCheck refuses them. Other sites still get
+  // no referrer, so /d/ and /u/ tokens never leak.
+  'Referrer-Policy': 'same-origin',
 };
 
 // Cookie-based writes must come from our own pages: Origin has to equal the request's origin.

@@ -25,7 +25,7 @@ describe('sign-in link', () => {
       expect(page.status).toBe(200);
       expect(page.headers.get('set-cookie')).toBeNull();
       expect(page.headers.get('cache-control')).toBe('no-store');
-      expect(page.headers.get('referrer-policy')).toBe('no-referrer');
+      expect(page.headers.get('referrer-policy')).toBe('same-origin');
       const html = await page.text();
       expect(html).toContain('Sign in');
       expect(html).toContain(APP_NAME);

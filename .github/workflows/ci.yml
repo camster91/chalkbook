@@ -31,3 +31,11 @@ jobs:
         run: npm run build:web
       - name: Worker bundle check (no deploy)
         run: npx wrangler deploy --dry-run --outdir dist/worker-check
+      # Starts the real Worker with `wrangler dev` and a local D1 (checks /api/me is 401 and / is
+      # 200), then drives headless Chrome (preinstalled on ubuntu-latest) through magic-link
+      # sign-up, Setup, the Overview and the AI consent page. Needs the web build above.
+      - name: Worker starts + browser smoke test
+        run: npm run e2e
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+          CHROME_PATH: /usr/bin/google-chrome
