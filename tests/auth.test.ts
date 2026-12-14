@@ -320,3 +320,38 @@ describe('company setup', () => {
     expect(await (await api('/api/company', get(b.cookie))).json()).toMatchObject({ id: b.companyId, gstRegistered: false });
   });
 });
+
+describe('return to the consent page after sign-in', () => {
+  const ret = (v: string) => `cb_return=${encodeURIComponent(v)}`;
+  let n = 0;
+  const verifyWith = async (cookie?: string) => {
+    // A new address each time, so the per-address link limit never applies.
+    await api('/api/auth/link', post({ email: `ret${++n}@example.test` }));
+    return api('/api/auth/verify', {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', ...(cookie ? { cookie } : {}) },
+      body: `token=${lastEmailToken()}`,
+    });
+  };
+
+  it('a valid cb_return sends the browser back to /authorize and clears the cookie', async () => {
+    const res = await verifyWith(ret('/authorize?response_type=code&client_id=abc&state=s'));
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe('/authorize?response_type=code&client_id=abc&state=s');
+    const set = res.headers.getSetCookie();
+    expect(set.some((c) => /^cb_return=;/.test(c) && /Max-Age=0/i.test(c))).toBe(true);
+    expect(set.some((c) => c.startsWith('cb_session='))).toBe(true);
+  });
+
+  it('a tampered cb_return falls back to /', async () => {
+    for (const bad of ['//evil.com', 'https://evil.com/authorize', '/authorize\\x', '/admin', '/authorize/../admin', '/\\evil.com/authorize', '/authorize\nx']) {
+      const res = await verifyWith(ret(bad));
+      expect(res.headers.get('location'), bad).toBe('/');
+    }
+  });
+
+  it('no cookie (a link opened on another device) lands on /', async () => {
+    expect((await verifyWith()).headers.get('location')).toBe('/');
+  });
+});

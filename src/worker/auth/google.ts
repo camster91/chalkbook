@@ -3,6 +3,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { Env } from '../env';
 import { getSetting } from '../settings';
 import { findOrCreateUser, normalizeEmail } from './magic';
+import { takeReturnTo } from './return-to';
 import { createSession, randomHex, setSessionCookie } from './session';
 
 const STATE_COOKIE = 'cb_oauth_state';
@@ -83,5 +84,5 @@ googleRoutes.get('/callback', async (c) => {
   const userId = await findOrCreateUser(c.env.DB, email);
   if (!userId) return c.json({ error: 'google_failed' }, 400);
   setSessionCookie(c, await createSession(c.env.DB, userId));
-  return c.redirect('/', 302);
+  return c.redirect(takeReturnTo(c), 302);
 });

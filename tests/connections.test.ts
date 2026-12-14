@@ -3,7 +3,7 @@ import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CONSENT_NOTICE } from '../src/worker/mcp/oauth';
 import { CSP } from '../src/worker/security';
-import { resetAuthState, signInByLink, signUp } from './helpers';
+import { api, lastEmailToken, post, resetAuthState, signInByLink, signUp } from './helpers';
 import { call, connect, openConsent, pkce, postConsent, registerClient, REDIRECT, rpc } from './mcp/oauth-helpers';
 
 beforeEach(resetAuthState);
@@ -30,16 +30,59 @@ describe('the consent page', () => {
     expect(html).not.toMatch(/accountant|\bCPA\b|chartered|licensed|Chalkbook/i);
   });
 
-  it('asks a signed-out person to sign in first', async () => {
-    const clientId = await registerClient();
-    const res = await call(`/authorize?${new URLSearchParams({
+  it('asks a signed-out person to sign in, naming the app, and remembers where to come back', async () => {
+    const clientId = await registerClient('<b>Claude</b>');
+    const path = `/authorize?${new URLSearchParams({
       response_type: 'code', client_id: clientId, redirect_uri: REDIRECT, code_challenge: (await pkce()).challenge,
       code_challenge_method: 'S256', state: 's',
-    })}`);
+    })}`;
+    const res = await call(path);
     expect(res.status).toBe(401);
+    expect(res.headers.get('content-security-policy')).toBe(CSP);
     const html = await res.text();
-    expect(html).toContain('Sign in');
+    expect(html).toContain('Sign in to Sprig to connect &lt;b&gt;Claude&lt;/b&gt;');
+    expect(html).toContain('href="/signin"');
     expect(html).not.toContain('value="approve"');
+    const set = res.headers.getSetCookie().find((c) => c.startsWith('cb_return='))!;
+    expect(decodeURIComponent(/^cb_return=([^;]*)/.exec(set)![1])).toBe(path);
+    expect(set).toMatch(/HttpOnly/i);
+    expect(set).toMatch(/Secure/i);
+    expect(set).toMatch(/SameSite=Lax/i);
+    expect(set).toMatch(/Path=\//);
+    expect(set).toMatch(/Max-Age=600/);
+  });
+
+  it('end to end: signed out, sign in by email link in the same browser, back on the consent page', async () => {
+    const owner = await signUp({ email: 'owner@example.test' });
+    const clientId = await registerClient('Claude');
+    const p = await pkce();
+    const path = `/authorize?${new URLSearchParams({
+      response_type: 'code', client_id: clientId, redirect_uri: REDIRECT, code_challenge: p.challenge,
+      code_challenge_method: 'S256', state: 's', resource: 'https://x/mcp',
+    })}`;
+    const first = await call(path);
+    const ret = first.headers.getSetCookie().find((c) => c.startsWith('cb_return='))!.split(';')[0];
+    await api('/api/auth/link', post({ email: 'owner@example.test' }));
+    const verify = await api('/api/auth/verify', {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: ret },
+      body: `token=${lastEmailToken()}`,
+    });
+    expect(verify.status).toBe(302);
+    expect(verify.headers.get('location')).toBe(path);
+    const set = verify.headers.getSetCookie();
+    expect(set.some((c) => /^cb_return=;/.test(c))).toBe(true);
+    const session = set.find((c) => c.startsWith('cb_session='))!.split(';')[0];
+    const again = await call(verify.headers.get('location')!, { headers: { cookie: session } });
+    expect(again.status).toBe(200);
+    expect(await again.text()).toContain('value="approve"');
+    expect(owner.userId).toBeTruthy();
+  });
+
+  it('an invalid authorize request sets no return cookie', async () => {
+    const res = await call('/authorize?response_type=code&client_id=nope');
+    expect(res.headers.getSetCookie().some((c) => c.startsWith('cb_return='))).toBe(false);
   });
 
   it('a user with no company sees no approve button and cannot approve', async () => {

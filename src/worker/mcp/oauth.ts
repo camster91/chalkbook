@@ -8,6 +8,7 @@ import {
 import { Hono, type Context } from 'hono';
 import { APP_NAME } from '../../shared/brand';
 import { audit } from '../audit';
+import { saveReturnTo } from '../auth/return-to';
 import { readSession, sessionCookieValue, type AppEnv, type AuthUser } from '../auth/session';
 import { loadCompany } from '../company';
 import type { Env } from '../env';
@@ -66,6 +67,13 @@ async function signedIn(c: Context<AppEnv>): Promise<AuthUser | null> {
   return raw ? readSession(c.env.DB, raw) : null;
 }
 
+const signInPage = (clientName: string) =>
+  page(
+    'Sign in to connect',
+    `<p>To connect ${escapeHtml(clientName)}, sign in to ${escapeHtml(APP_NAME)} first. After you sign in in this browser, you come back here to approve it.</p>` +
+      `<p><a href="/signin" style="display:inline-block;min-height:44px;line-height:44px">Sign in to ${escapeHtml(APP_NAME)} to connect ${escapeHtml(clientName)}</a></p>`,
+  );
+
 const NOT_SIGNED_IN = () =>
   new Response(
     page(
@@ -113,7 +121,12 @@ oauthRoutes.get(AUTHORIZE_PATH, async (c) => {
   try {
     const request = await api.parseAuthRequest(c.req.raw);
     const user = await signedIn(c);
-    if (!user) return NOT_SIGNED_IN();
+    if (!user) {
+      // Come back here after signing in (magic link or Google), in this browser.
+      const { clientName } = await api.describeConsent(request);
+      saveReturnTo(c, c.req.url);
+      return c.html(signInPage(clientName), 401, PAGE_HEADERS);
+    }
     const company = user.companyId ? await loadCompany(c.env.DB, user.companyId) : null;
     if (!company) return NO_COMPANY();
     const details = await api.describeConsent(request);

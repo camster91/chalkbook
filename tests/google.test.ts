@@ -35,11 +35,11 @@ function mockGoogle(profile: Record<string, unknown>, opts: { tokenOk?: boolean 
   });
 }
 
-async function startAndCallback(code = 'the-code', stateOverride?: string) {
+async function startAndCallback(code = 'the-code', stateOverride?: string, extraCookie?: string) {
   const start = await api('/api/auth/google/start');
   const state = stateFrom(start);
   const cb = await api(`/api/auth/google/callback?code=${code}&state=${stateOverride ?? state}`, {
-    headers: { cookie: `cb_oauth_state=${state}` },
+    headers: { cookie: [`cb_oauth_state=${state}`, extraCookie].filter(Boolean).join('; ') },
     redirect: 'manual',
   });
   return { start, cb };
@@ -137,5 +137,25 @@ describe('google sign-in', () => {
       headers: { cookie: `cb_oauth_state=${state}` },
     });
     expect(denied.status).toBe(400);
+  });
+
+  it('returns to the consent page saved in cb_return, and clears it', async () => {
+    await configure();
+    mockGoogle({ email: 'back@example.test', email_verified: true });
+    const path = '/authorize?response_type=code&client_id=abc&state=s';
+    const { cb } = await startAndCallback('the-code', undefined, `cb_return=${encodeURIComponent(path)}`);
+    expect(cb.status).toBe(302);
+    expect(cb.headers.get('location')).toBe(path);
+    expect(cb.headers.getSetCookie().some((c) => /^cb_return=;/.test(c))).toBe(true);
+  });
+
+  it('a tampered cb_return falls back to /', async () => {
+    await configure();
+    for (const bad of ['//evil.com', 'https://evil.com/authorize', '/authorize\\x', '/admin']) {
+      mockGoogle({ email: 'back@example.test', email_verified: true });
+      const { cb } = await startAndCallback('the-code', undefined, `cb_return=${encodeURIComponent(bad)}`);
+      expect(cb.headers.get('location'), bad).toBe('/');
+      vi.restoreAllMocks();
+    }
   });
 });

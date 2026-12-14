@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { Env } from '../env';
 import { APP_NAME } from '../../shared/brand';
 import { googleRoutes } from '../auth/google';
+import { takeReturnTo } from '../auth/return-to';
 import { turnstileKeys, turnstilePasses } from '../auth/turnstile';
 import { getSetting } from '../settings';
 import { isLinkValid, normalizeEmail, requestLink, verifyLink } from '../auth/magic';
@@ -89,7 +90,7 @@ authRoutes.post('/verify', async (c) => {
   const userId = await verifyLink(c.env.DB, token);
   if (!userId) return isJson ? c.json({ error: 'invalid_token' }, 400) : c.html(BAD_LINK, 400, PAGE_HEADERS);
   setSessionCookie(c, await createSession(c.env.DB, userId));
-  return c.redirect('/', 302);
+  return c.redirect(takeReturnTo(c), 302);
 });
 
 authRoutes.post('/logout', async (c) => {
