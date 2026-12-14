@@ -81,8 +81,9 @@ export function sessionCookieValue(c: Context): string | undefined {
   return getCookie(c, SESSION_COOKIE);
 }
 
-// Routes that work for a signed-in user who has not set up a company yet.
-const NO_COMPANY_OK = new Set(['/api/company', '/api/me']);
+// Routes that work for a signed-in user who has not set up a company yet. The first user is the
+// admin and needs the admin page before (or without) creating a company.
+const NO_COMPANY_OK = new Set(['/api/company', '/api/me', '/api/admin/settings', '/api/admin/usage']);
 
 export const requireUser = createMiddleware<AppEnv>(async (c, next) => {
   const raw = sessionCookieValue(c);

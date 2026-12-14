@@ -1,6 +1,8 @@
 import { Hono } from 'hono';
 import type { Env } from '../env';
 import { APP_NAME } from '../../shared/brand';
+import { turnstileKeys, turnstilePasses } from '../auth/turnstile';
+import { getSetting } from '../settings';
 import { isLinkValid, normalizeEmail, requestLink, verifyLink } from '../auth/magic';
 import {
   clearSessionCookie,
@@ -15,13 +17,21 @@ import {
 export const authRoutes = new Hono<{ Bindings: Env }>();
 
 authRoutes.post('/link', async (c) => {
-  const body = (await c.req.json().catch(() => null)) as { email?: unknown } | null;
+  const body = (await c.req.json().catch(() => null)) as { email?: unknown; turnstileToken?: unknown } | null;
   const email = normalizeEmail(body?.email);
   if (!email) return c.json({ error: 'invalid_email' }, 400);
   const ip = c.req.header('cf-connecting-ip') ?? 'unknown';
+  if (!(await turnstilePasses(c.env, body?.turnstileToken, ip))) return c.json({ error: 'turnstile_failed' }, 403);
   const result = await requestLink(c.env, email, ip, new URL(c.req.url).origin);
   if (result === 'limited') return c.json({ error: 'rate_limited' }, 429);
   return c.json({ ok: true });
+});
+
+// What the sign-in screen needs to know before it draws: which options are switched on.
+authRoutes.get('/options', async (c) => {
+  const google = Boolean((await getSetting(c.env.DB, 'google_client_id')) && (await getSetting(c.env.DB, 'google_client_secret')));
+  const turnstile = await turnstileKeys(c.env.DB);
+  return c.json(turnstile ? { google, turnstileSiteKey: turnstile.siteKey } : { google });
 });
 
 const esc = (v: string) =>

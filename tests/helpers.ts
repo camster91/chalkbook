@@ -77,7 +77,7 @@ export async function resetAuthState(): Promise<void> {
 
 // Inserts a user, a company and a session directly. Returns the cookie header value.
 export async function signUp(
-  opts: { email?: string; province?: Province; gstRegistered?: boolean; gstRegisteredFrom?: string | null } = {},
+  opts: { email?: string; province?: Province; gstRegistered?: boolean; gstRegisteredFrom?: string | null; isAdmin?: boolean } = {},
 ): Promise<{ cookie: string; companyId: string; userId: string }> {
   const userId = crypto.randomUUID();
   const companyId = crypto.randomUUID();
@@ -100,7 +100,7 @@ export async function signUp(
         now,
         now.slice(0, 10),
       ),
-    env.DB.prepare(`INSERT INTO users (id, company_id, email, created_at) VALUES (?1, ?2, ?3, ?4)`).bind(userId, companyId, email, now),
+    env.DB.prepare(`INSERT INTO users (id, company_id, email, is_admin, created_at) VALUES (?1, ?2, ?3, ?4, ?5)`).bind(userId, companyId, email, opts.isAdmin ? 1 : 0, now),
   ]);
   const raw = await createSession(env.DB, userId);
   return { cookie: `cb_session=${raw}`, companyId, userId };

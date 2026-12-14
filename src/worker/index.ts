@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { requireUser, type AppEnv } from './auth/session';
+import { adminRoutes } from './routes/admin';
 import { authRoutes, meRoutes } from './routes/auth';
 import { companyRoutes } from './routes/company';
 import { htmlHeaders, originCheck } from './security';
@@ -16,6 +17,7 @@ app.route('/api/auth', authRoutes);
 app.use('/api/*', requireUser);
 app.route('/api', meRoutes);
 app.route('/api', companyRoutes);
+app.route('/api/admin', adminRoutes);
 
 // Unknown /api paths are JSON 404s; anything else is the React single-page app.
 app.notFound((c) => {
