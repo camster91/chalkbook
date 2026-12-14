@@ -14,6 +14,10 @@ const requireAdmin = createMiddleware<AppEnv>(async (c, next) => {
 adminRoutes.use('*', requireAdmin);
 
 const PLAIN_KEYS = ['google_client_id', 'turnstile_site_key'] as const;
+// The app's own address (https://...), used for links in emails sent outside a request (backups).
+const URL_KEYS = ['app_url'] as const;
+// Whole numbers above zero. Blank clears the setting (the default applies).
+const NUMBER_KEYS = ['write_limit_per_hour'] as const;
 const EMAIL_KEYS = ['email_from', 'support_email', 'privacy_contact_email'] as const;
 // Write-only: saved, never sent back. GET says only whether each is set.
 const SECRET_KEYS = ['google_client_secret', 'turnstile_secret'] as const;
@@ -21,7 +25,7 @@ const MAX_LEN = 500;
 
 adminRoutes.get('/settings', async (c) => {
   const out: Record<string, string | boolean | null> = {};
-  for (const k of [...PLAIN_KEYS, ...EMAIL_KEYS]) out[k] = (await getSetting(c.env.DB, k)) || null;
+  for (const k of [...PLAIN_KEYS, ...URL_KEYS, ...NUMBER_KEYS, ...EMAIL_KEYS]) out[k] = (await getSetting(c.env.DB, k)) || null;
   for (const k of SECRET_KEYS) out[`${k}_set`] = Boolean(await getSetting(c.env.DB, k));
   return c.json(out);
 });
@@ -33,10 +37,22 @@ adminRoutes.put('/settings', async (c) => {
   const writes: [string, string][] = [];
   for (const [k, v] of Object.entries(b)) {
     const isEmail = (EMAIL_KEYS as readonly string[]).includes(k);
-    const known = isEmail || (PLAIN_KEYS as readonly string[]).includes(k) || (SECRET_KEYS as readonly string[]).includes(k);
+    const isUrl = (URL_KEYS as readonly string[]).includes(k);
+    const isNumber = (NUMBER_KEYS as readonly string[]).includes(k);
+    const known =
+      isEmail || isUrl || isNumber || (PLAIN_KEYS as readonly string[]).includes(k) || (SECRET_KEYS as readonly string[]).includes(k);
     if (!known || typeof v !== 'string' || v.length > MAX_LEN) return c.json({ error: 'invalid_input', field: k }, 422);
     const value = v.trim();
-    if (isEmail && value) {
+    if (isNumber && value) {
+      if (!/^\d{1,7}$/.test(value) || Number(value) < 1) return c.json({ error: 'invalid_input', field: k }, 422);
+      writes.push([k, String(Number(value))]);
+    } else if (isUrl && value) {
+      const u = URL.canParse(value) ? new URL(value) : null;
+      if (!u || u.protocol !== 'https:' || u.pathname !== '/' || u.search || u.hash || u.username || u.password) {
+        return c.json({ error: 'invalid_input', field: k }, 422);
+      }
+      writes.push([k, u.origin]);
+    } else if (isEmail && value) {
       const e = normalizeEmail(value);
       if (!e) return c.json({ error: 'invalid_input', field: k }, 422);
       writes.push([k, e]);
