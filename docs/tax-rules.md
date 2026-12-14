@@ -2,7 +2,7 @@
 
 Every tax value Sprig uses, where it comes from, and when it was last checked. The code reads these values from `src/worker/tax/`. Rates are stored as basis points (1300 = 13%).
 
-Note: values marked "search summary" were found through a search summary and have not been read on the official page itself. Recheck each one on the source page before launch. Marked: the Nova Scotia rate change date, the meals rule and the 2025 mileage rates.
+Note: values marked "search summary" were found through a search summary and have not been read on the official page itself. Recheck each one on the source page before launch. Marked: the Nova Scotia rate change date, the meals rule, the 2025 mileage rates and the T5018 rows.
 
 | Rule | Value | Source | Checked |
 | --- | --- | --- | --- |
@@ -19,3 +19,10 @@ Note: values marked "search summary" were found through a search summary and hav
 | Mileage 2025 | 72 cents per km for the first 5,000 km, 66 cents after. NT, NU, YT: 76 and 70. (search summary: not read on the official page) | https://www.canada.ca/en/department-finance/news/2024/12/government-announces-the-2025-automobile-deduction-limits-and-expense-benefit-rates-for-businesses.html | checked 2026-12-14 |
 | Mileage, any other year | The latest year in the table is used and returned as `rateYear`, so the screen can say which year's rate is shown. | Sprig rule, not a CRA value | checked 2026-12-14 |
 | Rounding | Half up to the cent, on integer cents. Tax is worked out once on the document subtotal, never per line. | Sprig rule, not a CRA value | checked 2026-12-14 |
+| Small supplier, one calendar quarter | Sales (invoice subtotals, sent, partial or paid, by issue date) inside one calendar quarter of more than $30,000 (3,000,000 cents): GST/HST is charged from the sale that went over (`over_quarter`). Register within 29 days of that date. | https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/gst-hst-businesses/when-register-charge | checked 2026-12-14 |
+| Small supplier, four calendar quarters | Sales over any four consecutive calendar quarters of more than $30,000: no longer a small supplier at the end of the month after that quarter; GST/HST is charged from the next day (`over_four_quarters`). Register within 29 days. When both rules apply, the earlier charge date is used. | https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/gst-hst-businesses/when-register-charge | checked 2026-12-14 |
+| Small supplier, warning | `near` at $25,000 (2,500,000 cents) or more over the last four calendar quarters. | Sprig rule, not a CRA value | checked 2026-12-14 |
+| GST/HST filing periods | Monthly: calendar months. Quarterly and annual: aligned to the fiscal year end (`year_end_month`, default December). Due the last day of the month after the period (monthly, quarterly) or of the third month after (annual). | Sprig rule, not checked against CRA (annual filers who are individuals with business income may have a later due date) | checked 2026-12-14 |
+| T5018 slip threshold | A slip is needed when a subcontractor is paid more than $500 (50000 cents) in the year, before GST/HST (search summary: not read on the official page) | https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/contract-payment-reporting-system.html | checked 2026-12-14 |
+| T5018 slip amount | Box 22 is the amount paid including GST/HST (search summary: not read on the official page) | https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/contract-payment-reporting-system.html | checked 2026-12-14 |
+| T5018 due date | Slips and summary are due 6 months after the end of the reporting period (search summary: not read on the official page) | https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/contract-payment-reporting-system.html | checked 2026-12-14 |

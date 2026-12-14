@@ -2,6 +2,7 @@ import { auditStatement } from '../audit';
 import { bad, isFail, type Fail } from '../company-fields';
 import type { CompanyRow } from '../company';
 import { sniffImage } from '../logo';
+import { taxable } from '../tax/eligibility';
 import { isExpenseCategory, itcCents, receiptFlags, type ExpenseCategory } from '../tax/itc';
 import { newId, type CompanyDb } from '../tenant';
 import { checkAmount, checkDate } from './ledger';
@@ -35,13 +36,6 @@ export interface ExpenseRow {
   duplicate_of: string | null;
 }
 
-// Tax is claimable when the company is registered and the expense is dated on or after the
-// registration date. A registered company with no date on file (older data) claims throughout.
-function claimable(company: CompanyRow, expenseDate: string): boolean {
-  if (company.gst_registered !== 1) return false;
-  return company.gst_registered_from === null || expenseDate >= company.gst_registered_from;
-}
-
 export function expenseJson(r: ExpenseRow, company: CompanyRow) {
   const flags: ('needs_gst_number' | 'possible_duplicate')[] = receiptFlags({
     totalCents: r.total_cents,
@@ -57,7 +51,7 @@ export function expenseJson(r: ExpenseRow, company: CompanyRow) {
     category: r.category,
     totalCents: r.total_cents,
     taxPaidCents: r.tax_paid_cents,
-    itcCents: isExpenseCategory(r.category) ? itcCents({ taxPaidCents: r.tax_paid_cents, category: r.category }, claimable(company, r.expense_date)) : 0,
+    itcCents: isExpenseCategory(r.category) ? itcCents({ taxPaidCents: r.tax_paid_cents, category: r.category }, taxable(company, r.expense_date)) : 0,
     sellerName: r.seller_name,
     sellerGstNumber: r.seller_gst_number,
     paidPersonally: r.paid_personally === 1,
