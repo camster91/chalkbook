@@ -16,15 +16,12 @@ export async function writeLimit(db: D1Database): Promise<number> {
   return n > 0 ? n : DEFAULT_WRITE_LIMIT;
 }
 
-export const limitWrites = createMiddleware<AppEnv>(async (c, next) => {
-  const method = c.req.method;
-  const companyId = c.var.user?.companyId;
-  if (method === 'GET' || method === 'HEAD' || !companyId || c.req.path.startsWith('/api/admin/') || c.req.path === '/api/admin') {
-    return next();
-  }
-  const now = Date.now();
+// Counts one write for the company. Returns the seconds until the window resets when the count is
+// over the limit, or null when the write may go ahead. The API middleware below and the MCP tools
+// (src/worker/mcp/tools.ts) both call this, so they share one counter per company.
+export async function countWrite(db: D1Database, companyId: string, now: number = Date.now()): Promise<number | null> {
   const start = Math.floor(now / HOUR_MS) * HOUR_MS;
-  const row = await c.env.DB
+  const row = await db
     .prepare(
       `INSERT INTO rate_limits (key, window_start, count) VALUES (?1, ?2, 1)
        ON CONFLICT (key, window_start) DO UPDATE SET count = count + 1
@@ -32,8 +29,19 @@ export const limitWrites = createMiddleware<AppEnv>(async (c, next) => {
     )
     .bind(writesKey(companyId), new Date(start).toISOString())
     .first<{ count: number }>();
-  if ((row?.count ?? 1) > (await writeLimit(c.env.DB))) {
-    c.header('Retry-After', String(Math.max(1, Math.ceil((start + HOUR_MS - now) / 1000))));
+  if ((row?.count ?? 1) <= (await writeLimit(db))) return null;
+  return Math.max(1, Math.ceil((start + HOUR_MS - now) / 1000));
+}
+
+export const limitWrites = createMiddleware<AppEnv>(async (c, next) => {
+  const method = c.req.method;
+  const companyId = c.var.user?.companyId;
+  if (method === 'GET' || method === 'HEAD' || !companyId || c.req.path.startsWith('/api/admin/') || c.req.path === '/api/admin') {
+    return next();
+  }
+  const retryAfter = await countWrite(c.env.DB, companyId);
+  if (retryAfter !== null) {
+    c.header('Retry-After', String(retryAfter));
     return c.json({ error: 'slow_down' }, 429);
   }
   await next();

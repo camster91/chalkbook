@@ -59,6 +59,13 @@ export async function readSession(db: D1Database, raw: string): Promise<AuthUser
   return { id: row.id, email: row.email, companyId: row.company_id, isAdmin: row.is_admin === 1 };
 }
 
+// The company a user belongs to, or null when the user is gone (account deleted) or has none.
+// Bearer-token callers (the MCP tools) check this on every call, so a deleted account's tokens stop working.
+export async function userCompanyId(db: D1Database, userId: string): Promise<string | null> {
+  const row = await db.prepare(`SELECT company_id FROM users WHERE id = ?1`).bind(userId).first<{ company_id: string | null }>();
+  return row?.company_id ?? null;
+}
+
 export async function destroySession(db: D1Database, raw: string): Promise<void> {
   await db.prepare(`DELETE FROM sessions WHERE id = ?1`).bind(await sha256Hex(raw)).run();
 }
