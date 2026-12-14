@@ -12,7 +12,8 @@ export interface MonthTotals {
 // The smallest "nice" top for the axis (1, 2, 2.5 or 5 times a power of ten, in dollars) that
 // fits the largest bar in five steps.
 function axisStepCents(maxCents: number): number {
-  const target = Math.max(maxCents, 100) / 5;
+  // At least $1,000 at the top, so an empty chart has a sensible scale.
+  const target = Math.max(maxCents, 100_000) / 5;
   let pow = 100;
   while (pow * 10 <= target) pow *= 10;
   for (const m of [1, 2, 2.5, 5, 10]) if (pow * m >= target) return pow * m;

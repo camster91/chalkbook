@@ -76,6 +76,13 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
           maxLength={60}
           value={q}
           onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => {
+            // A search field swallows the first Escape to clear itself; here one Escape closes.
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              onClose();
+            }
+          }}
         />
       </div>
       <div className="results" aria-live="polite">
