@@ -11,6 +11,7 @@ const setup = {
   name: 'Maple Plumbing',
   province: 'ON',
   gstRegistered: true,
+  gstRegisteredFrom: '2020-01-01',
   gstNumber: '123456789RT0001',
   yearEndMonth: 12,
 };

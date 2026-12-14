@@ -1,6 +1,11 @@
 import { audit } from './audit';
 import { companyDb } from './tenant';
-import { isProvince, type Province } from './tax/rates';
+import { bad, isFail, parseFields } from './company-fields';
+import type { Fail } from './company-fields';
+import type { Province } from './tax/rates';
+import { timeZoneFor, todayIn } from './timezone';
+
+export type { Fail };
 
 export interface CompanyRow {
   id: string;
@@ -16,6 +21,19 @@ export interface CompanyRow {
   currency: string;
   distance_unit: string;
   created_at: string;
+  logo_key: string | null;
+  gst_registered_from: string | null;
+  books_start: string | null;
+  time_zone: string | null;
+  address_line1: string | null;
+  address_line2: string | null;
+  city: string | null;
+  postal_code: string | null;
+  phone: string | null;
+  email: string | null;
+  payment_note: string | null;
+  next_invoice_number: number | null;
+  next_quote_number: number | null;
 }
 
 export function companyJson(r: CompanyRow) {
@@ -33,6 +51,19 @@ export function companyJson(r: CompanyRow) {
     currency: r.currency,
     distanceUnit: r.distance_unit,
     createdAt: r.created_at,
+    gstRegisteredFrom: r.gst_registered_from,
+    booksStart: r.books_start,
+    timeZone: r.time_zone,
+    addressLine1: r.address_line1,
+    addressLine2: r.address_line2,
+    city: r.city,
+    postalCode: r.postal_code,
+    phone: r.phone,
+    email: r.email,
+    paymentNote: r.payment_note,
+    nextInvoiceNumber: r.next_invoice_number ?? 1,
+    nextQuoteNumber: r.next_quote_number ?? 1,
+    hasLogo: r.logo_key !== null,
   };
 }
 
@@ -42,75 +73,6 @@ export async function loadCompany(db: D1Database, id: string): Promise<CompanyRo
   return db.prepare(`SELECT * FROM companies WHERE id = ?1`).bind(id).first<CompanyRow>();
 }
 
-export type Fail = { status: 422; error: string; field?: string };
-
-interface Fields {
-  name: string;
-  province: Province;
-  gstRegistered: boolean;
-  gstNumber: string | null;
-  hstFiling: 'monthly' | 'quarterly' | 'annual';
-  usesQuickMethod: boolean;
-  allSalesTaxable: boolean;
-  yearEndMonth: number;
-}
-
-const bad = (field: string, error = 'invalid_input'): Fail => ({ status: 422, error, field });
-
-// Validates the fields present in `body`. For setup (`partial` false) name, province,
-// gstRegistered and yearEndMonth are required and the rest take defaults.
-function parseFields(body: unknown, partial: boolean): Partial<Fields> | Fail {
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) return bad('body');
-  const b = body as Record<string, unknown>;
-  const out: Partial<Fields> = {};
-  const has = (k: string) => b[k] !== undefined;
-
-  if (has('province')) {
-    if (b.province === 'QC') return { status: 422, error: 'quebec_unsupported', field: 'province' };
-    if (!isProvince(b.province)) return bad('province');
-    out.province = b.province;
-  } else if (!partial) return bad('province');
-
-  if (has('name')) {
-    if (typeof b.name !== 'string' || !b.name.trim() || b.name.trim().length > 200) return bad('name');
-    out.name = b.name.trim();
-  } else if (!partial) return bad('name');
-
-  if (has('gstRegistered')) {
-    if (typeof b.gstRegistered !== 'boolean') return bad('gstRegistered');
-    out.gstRegistered = b.gstRegistered;
-  } else if (!partial) return bad('gstRegistered');
-
-  if (has('gstNumber') && b.gstNumber !== null) {
-    // GST/HST program account format only (e.g. 123456789RT0001). A bare 9-digit number is
-    // refused, which also keeps social insurance numbers out.
-    if (typeof b.gstNumber !== 'string') return bad('gstNumber');
-    const compact = b.gstNumber.replace(/\s+/g, '');
-    if (compact && !/^\d{9}RT\d{4}$/.test(compact)) return bad('gstNumber');
-    out.gstNumber = compact || null;
-  } else if (b.gstNumber === null) out.gstNumber = null;
-
-  if (has('yearEndMonth')) {
-    const m = b.yearEndMonth;
-    if (typeof m !== 'number' || !Number.isInteger(m) || m < 1 || m > 12) return bad('yearEndMonth');
-    out.yearEndMonth = m;
-  } else if (!partial) return bad('yearEndMonth');
-
-  if (has('hstFiling')) {
-    if (b.hstFiling !== 'monthly' && b.hstFiling !== 'quarterly' && b.hstFiling !== 'annual') return bad('hstFiling');
-    out.hstFiling = b.hstFiling;
-  }
-  for (const k of ['usesQuickMethod', 'allSalesTaxable'] as const) {
-    if (has(k)) {
-      if (typeof b[k] !== 'boolean') return bad(k);
-      out[k] = b[k];
-    }
-  }
-  return out;
-}
-
-const isFail = (v: unknown): v is Fail => typeof v === 'object' && v !== null && 'status' in v;
-
 export async function createCompany(
   db: D1Database,
   user: { id: string; companyId: string | null },
@@ -119,16 +81,19 @@ export async function createCompany(
   if (user.companyId) return 'exists';
   const f = parseFields(body, false);
   if (isFail(f)) return f;
+  const registered = f.gstRegistered === true;
+  if (registered && !f.gstRegisteredFrom) return bad('gstRegisteredFrom');
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
-  const registered = f.gstRegistered === true;
+  const timeZone = f.timeZone ?? timeZoneFor(f.province!);
   // Both statements in one batch so a user never ends up with a company row and no link.
   const [, link] = await db.batch([
     db
       .prepare(
-        `INSERT INTO companies (id, name, province, gst_number, gst_registered, hst_filing, uses_quick_method,
-           all_sales_taxable, year_end_month, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
+        `INSERT INTO companies (id, name, province, gst_number, gst_registered, gst_registered_from, hst_filing,
+           uses_quick_method, all_sales_taxable, year_end_month, created_at, time_zone, books_start, address_line1,
+           address_line2, city, postal_code, phone, email, payment_note, next_invoice_number, next_quote_number)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)`,
       )
       .bind(
         id,
@@ -136,11 +101,23 @@ export async function createCompany(
         f.province,
         registered ? (f.gstNumber ?? null) : null,
         registered ? 1 : 0,
+        registered ? f.gstRegisteredFrom : null,
         f.hstFiling ?? 'annual',
         f.usesQuickMethod ? 1 : 0,
         f.allSalesTaxable === false ? 0 : 1,
         f.yearEndMonth,
         now,
+        timeZone,
+        f.booksStart ?? todayIn(timeZone),
+        f.addressLine1 ?? null,
+        f.addressLine2 ?? null,
+        f.city ?? null,
+        f.postalCode ?? null,
+        f.phone ?? null,
+        f.email ?? null,
+        f.paymentNote ?? null,
+        f.nextInvoiceNumber ?? 1,
+        f.nextQuoteNumber ?? 1,
       ),
     db.prepare(`UPDATE users SET company_id = ?1 WHERE id = ?2 AND company_id IS NULL`).bind(id, user.id),
   ]);
@@ -160,6 +137,30 @@ export async function createCompany(
   return row;
 }
 
+// Highest number already used on a company's documents of one kind (the trailing digits of
+// each number, so "INV-0007" counts as 7). 0 when there are none.
+async function highestUsed(db: D1Database, companyId: string, kind: 'invoice' | 'quote'): Promise<number> {
+  const rows = await companyDb(db, companyId).all<{ number: string }>(
+    `SELECT number FROM documents WHERE company_id = ?1 AND kind = ?2`,
+    kind,
+  );
+  return rows.reduce((max, r) => Math.max(max, Number(/(\d+)$/.exec(r.number)?.[1] ?? 0)), 0);
+}
+
+// A next number may be raised, never lowered, and must stay above every number already used.
+async function checkNumber(
+  db: D1Database,
+  before: CompanyRow,
+  kind: 'invoice' | 'quote',
+  wanted: number | undefined,
+): Promise<number | Fail> {
+  const current = (kind === 'invoice' ? before.next_invoice_number : before.next_quote_number) ?? 1;
+  if (wanted === undefined) return current;
+  const field = kind === 'invoice' ? 'nextInvoiceNumber' : 'nextQuoteNumber';
+  if (wanted < current || wanted <= (await highestUsed(db, before.id, kind))) return bad(field);
+  return wanted;
+}
+
 export async function updateCompany(
   db: D1Database,
   user: { id: string },
@@ -170,10 +171,28 @@ export async function updateCompany(
   if (isFail(f)) return f;
   const registered = f.gstRegistered ?? before.gst_registered === 1;
   const gstNumber = !registered ? null : f.gstNumber !== undefined ? f.gstNumber : before.gst_number;
+  // Turning registration on needs a date in the same request; an already registered company keeps its own.
+  const from = !registered
+    ? null
+    : f.gstRegisteredFrom !== undefined
+      ? f.gstRegisteredFrom
+      : before.gst_registered === 1
+        ? before.gst_registered_from
+        : null;
+  if (registered && !from) return bad('gstRegisteredFrom');
+  const nextInvoice = await checkNumber(db, before, 'invoice', f.nextInvoiceNumber);
+  if (isFail(nextInvoice)) return nextInvoice;
+  const nextQuote = await checkNumber(db, before, 'quote', f.nextQuoteNumber);
+  if (isFail(nextQuote)) return nextQuote;
+  const pick = <K extends keyof CompanyRow>(v: CompanyRow[K] | undefined, old: CompanyRow[K]) => (v === undefined ? old : v);
   await db
     .prepare(
       `UPDATE companies SET name = ?2, province = ?3, gst_number = ?4, gst_registered = ?5, hst_filing = ?6,
-         uses_quick_method = ?7, all_sales_taxable = ?8, year_end_month = ?9 WHERE id = ?1`,
+         uses_quick_method = ?7, all_sales_taxable = ?8, year_end_month = ?9, gst_registered_from = ?10,
+         time_zone = ?11, books_start = ?12, address_line1 = ?13, address_line2 = ?14, city = ?15,
+         postal_code = ?16, phone = ?17, email = ?18, payment_note = ?19, next_invoice_number = ?20,
+         next_quote_number = ?21
+       WHERE id = ?1`,
     )
     .bind(
       before.id,
@@ -185,6 +204,18 @@ export async function updateCompany(
       (f.usesQuickMethod ?? before.uses_quick_method === 1) ? 1 : 0,
       (f.allSalesTaxable ?? before.all_sales_taxable === 1) ? 1 : 0,
       f.yearEndMonth ?? before.year_end_month,
+      from,
+      f.timeZone ?? before.time_zone,
+      f.booksStart ?? before.books_start,
+      pick(f.addressLine1, before.address_line1),
+      pick(f.addressLine2, before.address_line2),
+      pick(f.city, before.city),
+      pick(f.postalCode, before.postal_code),
+      pick(f.phone, before.phone),
+      pick(f.email, before.email),
+      pick(f.paymentNote, before.payment_note),
+      nextInvoice,
+      nextQuote,
     )
     .run();
   const after = (await loadCompany(db, before.id))!;
