@@ -6,9 +6,11 @@ import { companyRoutes } from './routes/company';
 import { contactRoutes } from './routes/contacts';
 import { depositRoutes } from './routes/deposits';
 import { documentRoutes } from './routes/documents';
+import { expenseRoutes } from './routes/expenses';
 import { jobRoutes } from './routes/jobs';
 import { paymentRoutes } from './routes/payments';
 import { publicRoutes } from './routes/public';
+import { tripRoutes } from './routes/trips';
 import { htmlHeaders, originCheck } from './security';
 
 const app = new Hono<AppEnv>();
@@ -31,6 +33,8 @@ app.route('/api/jobs', jobRoutes);
 app.route('/api/documents', documentRoutes);
 app.route('/api/payments', paymentRoutes);
 app.route('/api/deposits', depositRoutes);
+app.route('/api/expenses', expenseRoutes);
+app.route('/api/trips', tripRoutes);
 app.route('/api/admin', adminRoutes);
 
 // Unknown /api paths are JSON 404s; anything else is the React single-page app.

@@ -5,7 +5,12 @@ import type { Actor, Failure, Result } from '../services/types';
 
 type C = Context<AppEnv>;
 
-export const failJson = (f: Failure) => ('field' in f && f.field ? { error: f.error, field: f.field } : { error: f.error });
+export const failJson = (f: Failure) =>
+  'field' in f && f.field
+    ? { error: f.error, field: f.field }
+    : 'existingId' in f && f.existingId
+      ? { error: f.error, existingId: f.existingId }
+      : { error: f.error };
 
 // requireUser has already refused users without a company, so the row exists.
 export async function company(c: C) {
