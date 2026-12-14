@@ -27,6 +27,53 @@ describe('companyDb', () => {
     ).rejects.toThrow('unscoped query');
   });
 
+  it('rejects every known bypass with unscoped query', async () => {
+    const a = companyDb(env.DB, 'co_a');
+    const bad = [
+      `UPDATE contacts SET company_id = ?1 WHERE id = ?2`,
+      `UPDATE contacts SET name = ?2, company_id = ?3 WHERE company_id = ?1`,
+      `SELECT * FROM contacts WHERE id = ?2 OR company_id = ?1`,
+      `SELECT * FROM contacts WHERE id = ?2 -- company_id = ?1`,
+      `SELECT * FROM contacts WHERE id = ?2 /* company_id = ?1 */`,
+      `SELECT * FROM contacts WHERE name = 'company_id = ?1'`,
+      `SELECT * FROM contacts WHERE parent_company_id = ?1`,
+      `SELECT * FROM contacts WHERE company_id = ?10`,
+      `INSERT INTO contacts (id, company_id, name, type, created_at) VALUES (?1, ?2, 'x', 'client', 'now')`,
+      `INSERT INTO contacts (id, company_id, name, type, created_at) VALUES (?2, 'co_b', 'x', 'client', ?1)`,
+      `INSERT INTO contacts (id, company_id, name, type, created_at) VALUES (?2, ?1, 'x', 'client', 'now'), (?3, 'co_b', 'y', 'client', 'now')`,
+      `INSERT OR REPLACE INTO contacts (id, company_id, name, type, created_at) VALUES (?2, ?1, 'x', 'client', 'now')`,
+      `REPLACE INTO contacts (id, company_id, name, type, created_at) VALUES (?2, ?1, 'x', 'client', 'now')`,
+      `INSERT INTO contacts (id, company_id, name, type, created_at) VALUES (?2, ?1, 'x', 'client', 'now') ON CONFLICT (id) DO UPDATE SET name = 'z'`,
+      `SELECT * FROM contacts WHERE company_id = ?1; DELETE FROM contacts`,
+      `SELECT * FROM contacts WHERE company_id = ?1 AND id IN (SELECT id FROM jobs)`,
+    ];
+    for (const sql of bad) {
+      await expect(a.run(sql, 'p2', 'p3'), sql).rejects.toThrow('unscoped query');
+    }
+  });
+
+  it('accepts normal scoped statements', async () => {
+    const a = companyDb(env.DB, 'co_ok');
+    await a.run(
+      `INSERT INTO contacts (id, company_id, name, type, created_at) VALUES (?2, ?1, 'Bo', 'client', 'now')`,
+      'k1',
+    );
+    await a.run(`UPDATE contacts SET name = ?2 WHERE company_id = ?1 AND id = ?3`, 'Bob', 'k1');
+    expect(await a.first<{ name: string }>(`SELECT name FROM contacts WHERE company_id = ?1 AND id = ?2`, 'k1')).toEqual({
+      name: 'Bob',
+    });
+    expect((await a.all(`SELECT * FROM contacts WHERE company_id = ?1 ORDER BY created_at DESC`)).length).toBe(1);
+    expect(
+      (
+        await a.all(
+          `SELECT c.id FROM contacts c JOIN jobs j ON j.client_id = c.id AND j.company_id = ?1 WHERE c.company_id = ?1`,
+        )
+      ).length,
+    ).toBe(0);
+    await a.run(`DELETE FROM contacts WHERE company_id = ?1 AND id = ?2`, 'k1');
+    expect(await a.first(`SELECT * FROM contacts WHERE company_id = ?1`)).toBeNull();
+  });
+
   it('first returns one row or null', async () => {
     const a = companyDb(env.DB, 'co_first');
     expect(await a.first(`SELECT * FROM contacts WHERE company_id = ?1`)).toBeNull();

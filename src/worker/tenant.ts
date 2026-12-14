@@ -9,16 +9,87 @@ export function newId(): string {
   return crypto.randomUUID();
 }
 
-const FILTER = /company_id\s*=\s*\?1(?!\d)/i;
-const INSERT = /^\s*INSERT\s+(?:OR\s+\w+\s+)?INTO\s+\w+\s*\(([^)]*)\)\s*VALUES\b([\s\S]*)$/i;
+// Blank out comments and quoted strings so keywords inside them cannot fool the checks.
+function sanitize(sql: string): string {
+  let out = '';
+  for (let i = 0; i < sql.length; ) {
+    const c = sql[i];
+    if (c === '-' && sql[i + 1] === '-') {
+      while (i < sql.length && sql[i] !== '\n') i++;
+      out += ' ';
+    } else if (c === '/' && sql[i + 1] === '*') {
+      const end = sql.indexOf('*/', i + 2);
+      i = end === -1 ? sql.length : end + 2;
+      out += ' ';
+    } else if (c === "'" || c === '"') {
+      i++;
+      while (i < sql.length) {
+        if (sql[i] === c) {
+          if (sql[i + 1] === c) i += 2;
+          else break;
+        } else i++;
+      }
+      i++;
+      out += "''";
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
 
-// A statement is company-scoped if it filters on `company_id = ?1`, or it is an
-// INSERT whose column list has company_id and whose VALUES use ?1.
+const FILTER = /(?<![\w])company_id\s*=\s*\?1(?!\d)/gi;
+const PARAM1 = /\?1(?!\d)/;
+
+// Split on commas that are not inside parentheses.
+function splitTop(s: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let cur = '';
+  for (const c of s) {
+    if (c === '(') depth++;
+    if (c === ')') depth--;
+    if (c === ',' && depth === 0) {
+      parts.push(cur);
+      cur = '';
+    } else cur += c;
+  }
+  parts.push(cur);
+  return parts;
+}
+
+function assertInsert(s: string): void {
+  if (/\bON\s+CONFLICT\b/i.test(s) || /^\s*INSERT\s+OR\b/i.test(s)) throw new Error('unscoped query');
+  const m = /^\s*INSERT\s+INTO\s+\w+\s*\(([^)]*)\)\s*VALUES\s*\(([\s\S]*)\)\s*;?\s*$/i.exec(s);
+  // The greedy match ends at the last ')': a second row ("), (") would sit inside it.
+  if (!m || /\)\s*,\s*\(/.test(m[2])) throw new Error('unscoped query');
+  const cols = m[1].split(',').map((x) => x.trim().toLowerCase());
+  const vals = splitTop(m[2]).map((x) => x.trim());
+  const at = cols.indexOf('company_id');
+  if (at === -1 || cols.length !== vals.length || vals[at] !== '?1') throw new Error('unscoped query');
+  if (vals.some((v, i) => i !== at && PARAM1.test(v))) throw new Error('unscoped query');
+}
+
+// Guarantees, for every statement run through companyDb:
+// - SELECT/UPDATE/DELETE: has `company_id = ?1` (comments/strings ignored), no OR, no
+//   assignment to company_id in SET, one such filter per FROM/JOIN/UPDATE table reference,
+//   and a single statement.
+// - INSERT: single-row VALUES, ?1 bound to exactly the company_id column, no OR REPLACE,
+//   REPLACE INTO or ON CONFLICT.
+// Does NOT guarantee: that each filter sits on the right table (aliases, subqueries that
+// share a count by accident), or anything beyond this text check. Callers must filter
+// every table they reference by company_id = ?1.
 function assertScoped(sql: string): void {
-  if (FILTER.test(sql)) return;
-  const m = INSERT.exec(sql);
-  if (m && /\bcompany_id\b/i.test(m[1]) && /\?1(?!\d)/.test(m[2])) return;
-  throw new Error('unscoped query');
+  const s = sanitize(sql);
+  if (/;\s*\S/.test(s) || /^\s*REPLACE\b/i.test(s)) throw new Error('unscoped query');
+  if (/^\s*INSERT\b/i.test(s)) return assertInsert(s);
+  const filters = (s.match(FILTER) ?? []).length;
+  const refs = (s.match(/\b(FROM|JOIN|UPDATE)\b/gi) ?? []).length;
+  if (filters === 0 || filters < refs) throw new Error('unscoped query');
+  if (/\bOR\b/i.test(s)) throw new Error('unscoped query');
+  const set = /\bSET\b([\s\S]*?)(?:\bWHERE\b|$)/i.exec(s);
+  if (set && /\bcompany_id\b/i.test(set[1])) throw new Error('unscoped query');
 }
 
 // The only door to company data. ?1 is always the company id; caller params start at ?2.

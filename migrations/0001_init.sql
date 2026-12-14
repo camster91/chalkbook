@@ -65,7 +65,7 @@ CREATE TABLE jobs (
   name TEXT NOT NULL,
   client_id TEXT,
   address TEXT,
-  province TEXT,
+  province TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'quoted' CHECK (status IN ('quoted','active','done')),
   created_at TEXT NOT NULL
 );
@@ -80,9 +80,9 @@ CREATE TABLE documents (
   number TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'draft'
     CHECK (status IN ('draft','sent','accepted','declined','partial','paid','void')),
-  issue_date TEXT,
-  tax_province TEXT,
-  tax_label TEXT,
+  issue_date TEXT NOT NULL,
+  tax_province TEXT NOT NULL,
+  tax_label TEXT NOT NULL DEFAULT '',
   tax_bp INTEGER NOT NULL DEFAULT 0,
   subtotal_cents INTEGER NOT NULL DEFAULT 0,
   tax_cents INTEGER NOT NULL DEFAULT 0,
