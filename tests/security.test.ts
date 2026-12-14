@@ -1,4 +1,8 @@
+import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
+import app from '../src/worker/index';
+import { HTML_SECURITY_HEADERS } from '../src/worker/security';
+import headersFile from '../src/web/public/_headers?raw';
 import { api, get, post, resetAuthState, signUp } from './helpers';
 
 beforeEach(resetAuthState);
@@ -65,5 +69,37 @@ describe('HTML security headers', () => {
   it('JSON responses do not get a CSP', async () => {
     const res = await api('/api/health');
     expect(res.headers.get('content-security-policy')).toBeNull();
+  });
+});
+
+describe('SPA pages and static assets', () => {
+  it('the SPA fallback (HTML from ASSETS) carries the three headers', async () => {
+    const assets = { fetch: async () => new Response('<!doctype html><title>app</title>', { headers: { 'content-type': 'text/html; charset=utf-8' } }) };
+    const testEnv = Object.assign(Object.create(env), { ASSETS: assets }) as typeof env;
+    for (const path of ['/', '/invoices/123']) {
+      const res = await app.request(`https://x${path}`, {}, testEnv);
+      for (const [k, v] of Object.entries(HTML_SECURITY_HEADERS)) expect(res.headers.get(k), `${path} ${k}`).toBe(v);
+    }
+  });
+
+  it('src/web/public/_headers has exactly the same values as the middleware', () => {
+    const lines = headersFile.split('\n').map((l) => l.trim()).filter(Boolean);
+    expect(lines[0]).toBe('/*');
+    const found = Object.fromEntries(lines.slice(1).map((l) => [l.slice(0, l.indexOf(':')), l.slice(l.indexOf(':') + 1).trim()]));
+    expect(found).toEqual(HTML_SECURITY_HEADERS);
+  });
+});
+
+describe('encoded paths', () => {
+  it('POST /%61pi/company without Origin is refused, not processed', async () => {
+    const { cookie } = await signUp();
+    const res = await api('/%61pi/company', { ...post({ name: 'Hacked' }, cookie, 'PATCH'), origin: null });
+    expect([400, 403]).toContain(res.status);
+    expect(await (await api('/api/company', get(cookie))).json()).toMatchObject({ name: 'Test Co' });
+  });
+
+  it('a normal /api/company write with the right Origin still works', async () => {
+    const { cookie } = await signUp();
+    expect((await api('/api/company', post({ name: 'Fine' }, cookie, 'PATCH'))).status).toBe(200);
   });
 });
