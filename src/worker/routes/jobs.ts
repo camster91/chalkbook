@@ -8,9 +8,9 @@ export const jobRoutes = new Hono<AppEnv>();
 
 const failJson = (f: Failure) => ('field' in f && f.field ? { error: f.error, field: f.field } : { error: f.error });
 
+// requireUser has already refused users without a company, so the row exists.
 async function company(c: { env: { DB: D1Database }; var: AppEnv['Variables'] }) {
-  const id = c.var.user.companyId;
-  return id ? loadCompany(c.env.DB, id) : null;
+  return (await loadCompany(c.env.DB, c.var.user.companyId!))!;
 }
 
 const actorOf = (c: { var: AppEnv['Variables'] }): Actor => ({ actor: 'user', userId: c.var.user.id });
@@ -19,7 +19,6 @@ jobRoutes.get('/', async (c) => c.json((await listJobs(c.var.cdb)).map(jobJson))
 
 jobRoutes.post('/', async (c) => {
   const co = await company(c);
-  if (!co) return c.json({ error: 'no_company' }, 404);
   const body = await c.req.json().catch(() => null);
   const res = await createJob(c.var.cdb, co, body, actorOf(c));
   if (!res.ok) return c.json(failJson(res.fail), res.fail.status);
@@ -34,7 +33,6 @@ jobRoutes.get('/:id', async (c) => {
 
 jobRoutes.patch('/:id', async (c) => {
   const co = await company(c);
-  if (!co) return c.json({ error: 'no_company' }, 404);
   const body = await c.req.json().catch(() => null);
   const res = await updateJob(c.var.cdb, co, c.req.param('id'), body, actorOf(c));
   if (!res.ok) return c.json(failJson(res.fail), res.fail.status);
@@ -43,7 +41,6 @@ jobRoutes.patch('/:id', async (c) => {
 
 jobRoutes.delete('/:id', async (c) => {
   const co = await company(c);
-  if (!co) return c.json({ error: 'no_company' }, 404);
   const res = await deleteJob(c.var.cdb, co, c.req.param('id'), actorOf(c));
   if (!res.ok) return c.json(failJson(res.fail), res.fail.status);
   return c.json({ ok: true });

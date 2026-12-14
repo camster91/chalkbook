@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { api, get, post, resetAuthState, signUp } from './helpers';
+import { api, get, post, resetAuthState, signInByLink, signUp } from './helpers';
 import { escapeCsvCell, parseCsv } from '../src/worker/csv';
 
 beforeEach(resetAuthState);
@@ -27,6 +27,15 @@ async function auditRows(companyId: string, entity: string) {
   const r = await env.DB.prepare(`SELECT * FROM audit_log WHERE company_id = ?1 AND entity = ?2 ORDER BY at`).bind(companyId, entity).all<Json>();
   return r.results;
 }
+
+describe('no company', () => {
+  it('a signed-in user without a company gets 409 needs_company', async () => {
+    const cookie = await signInByLink('nocompany@x.ca');
+    const res = await api('/api/contacts', get(cookie));
+    expect(res.status).toBe(409);
+    expect(await j(res)).toEqual({ error: 'needs_company' });
+  });
+});
 
 describe('contacts', () => {
   it('creates, lists, reads, updates and deletes', async () => {
@@ -165,6 +174,14 @@ describe('contacts CSV import', () => {
     expect(await j(await api('/api/contacts', get(cookie)))).toHaveLength(0);
     const ok = await api('/api/contacts/import', csvPost(rows(500), cookie));
     expect((await j(ok)).created).toBe(500);
+  });
+
+  it('a 500-row import creates 500 contacts and 500 audit rows', async () => {
+    const { cookie, companyId } = await signUp();
+    const csv = 'name,email\n' + Array.from({ length: 500 }, (_, i) => `P ${i},p${i}@x.ca`).join('\n');
+    expect((await j(await api('/api/contacts/import', csvPost(csv, cookie)))).created).toBe(500);
+    expect(await j(await api('/api/contacts', get(cookie)))).toHaveLength(500);
+    expect((await auditRows(companyId, 'contact')).filter((r) => r.action === 'create')).toHaveLength(500);
   });
 
   it('handles quoted commas, escaped quotes, line breaks in quotes, CRLF and a BOM', async () => {

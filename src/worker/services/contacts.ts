@@ -1,4 +1,4 @@
-import { audit } from '../audit';
+import { auditStatement, type AuditEvent } from '../audit';
 import { parseCsv } from '../csv';
 import { bad, isFail, type Fail } from '../company-fields';
 import type { CompanyRow } from '../company';
@@ -42,6 +42,7 @@ export function contactJson(r: ContactRow) {
 
 const MAX_TEXT = 200;
 export const MAX_IMPORT_ROWS = 500;
+const IMPORT_BATCH = 50;
 
 type Fields = Omit<ContactRow, 'id' | 'created_at'>;
 
@@ -143,17 +144,27 @@ export function getContact(cdb: CompanyDb, id: string): Promise<ContactRow | nul
   return cdb.first<ContactRow>(`SELECT * FROM contacts WHERE company_id = ?1 AND id = ?2`, id);
 }
 
-async function insertContact(cdb: CompanyDb, f: Fields): Promise<ContactRow> {
-  const id = newId();
-  const createdAt = new Date().toISOString();
-  await cdb.run(
-    `INSERT INTO contacts (id, company_id, name, phone, email, province, country, business_number, type,
+type Stmt = { sql: string; params: unknown[] };
+
+// The insert for one contact plus its audit row, ready for a batch.
+function insertStatements(f: Fields, actor: Actor): { row: ContactRow; stmts: Stmt[] } {
+  const row: ContactRow = { ...f, id: newId(), created_at: new Date().toISOString() };
+  const event: AuditEvent = { ...actor, entity: 'contact', entityId: row.id, action: 'create', after: contactJson(row) };
+  return {
+    row,
+    stmts: [
+      {
+        sql: `INSERT INTO contacts (id, company_id, name, phone, email, province, country, business_number, type,
        address_line1, address_line2, city, postal_code, created_at)
      VALUES (?2, ?1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`,
-    id, f.name, f.phone, f.email, f.province, f.country, f.business_number, f.type,
-    f.address_line1, f.address_line2, f.city, f.postal_code, createdAt,
-  );
-  return { ...f, id, created_at: createdAt };
+        params: [
+          row.id, f.name, f.phone, f.email, f.province, f.country, f.business_number, f.type,
+          f.address_line1, f.address_line2, f.city, f.postal_code, row.created_at,
+        ],
+      },
+      auditStatement(event),
+    ],
+  };
 }
 
 const blank = (): Fields => ({
@@ -169,8 +180,8 @@ export async function createContact(
 ): Promise<Result<ContactRow>> {
   const parsed = parseContact(input, false);
   if (isFail(parsed)) return fail(parsed);
-  const row = await insertContact(cdb, { ...blank(), ...parsed } as Fields);
-  await audit(cdb, { ...actor, entity: 'contact', entityId: row.id, action: 'create', after: contactJson(row) });
+  const { row, stmts } = insertStatements({ ...blank(), ...parsed } as Fields, actor);
+  await cdb.batch(stmts);
   return ok(row);
 }
 
@@ -191,16 +202,20 @@ export async function updateContact(
     if (job) return inUse;
   }
   const next: ContactRow = { ...before, ...parsed };
-  await cdb.run(
-    `UPDATE contacts SET name = ?3, phone = ?4, email = ?5, province = ?6, country = ?7, business_number = ?8,
+  await cdb.batch([
+    {
+      sql: `UPDATE contacts SET name = ?3, phone = ?4, email = ?5, province = ?6, country = ?7, business_number = ?8,
        type = ?9, address_line1 = ?10, address_line2 = ?11, city = ?12, postal_code = ?13
      WHERE company_id = ?1 AND id = ?2`,
-    id, next.name, next.phone, next.email, next.province, next.country, next.business_number, next.type,
-    next.address_line1, next.address_line2, next.city, next.postal_code,
-  );
-  await audit(cdb, {
-    ...actor, entity: 'contact', entityId: id, action: 'update', before: contactJson(before), after: contactJson(next),
-  });
+      params: [
+        id, next.name, next.phone, next.email, next.province, next.country, next.business_number, next.type,
+        next.address_line1, next.address_line2, next.city, next.postal_code,
+      ],
+    },
+    auditStatement({
+      ...actor, entity: 'contact', entityId: id, action: 'update', before: contactJson(before), after: contactJson(next),
+    }),
+  ]);
   return ok(next);
 }
 
@@ -224,8 +239,10 @@ export async function deleteContact(
     const hit = await cdb.first(`SELECT 1 AS x FROM ${table} WHERE company_id = ?1 AND ${col} = ?2 LIMIT 1`, id);
     if (hit) return inUse;
   }
-  await cdb.run(`DELETE FROM contacts WHERE company_id = ?1 AND id = ?2`, id);
-  await audit(cdb, { ...actor, entity: 'contact', entityId: id, action: 'delete', before: contactJson(before) });
+  await cdb.batch([
+    { sql: `DELETE FROM contacts WHERE company_id = ?1 AND id = ?2`, params: [id] },
+    auditStatement({ ...actor, entity: 'contact', entityId: id, action: 'delete', before: contactJson(before) }),
+  ]);
   return ok(true);
 }
 
@@ -254,6 +271,8 @@ export async function importContacts(
   const seen = new Set((await cdb.all<{ name: string }>(`SELECT name FROM contacts WHERE company_id = ?1`)).map((r) => r.name.toLowerCase()));
   const result: ImportResult = { created: 0, skipped: [] };
 
+  // Check every row first; nothing is written until the whole file has been looked at.
+  const valid: Fields[] = [];
   for (let i = 0; i < data.length; i++) {
     const rowNo = i + 1;
     const cells = data[i];
@@ -277,9 +296,14 @@ export async function importContacts(
       continue;
     }
     seen.add(key);
-    const row = await insertContact(cdb, { ...blank(), ...parsed } as Fields);
-    await audit(cdb, { ...actor, entity: 'contact', entityId: row.id, action: 'create', after: contactJson(row) });
-    result.created++;
+    valid.push({ ...blank(), ...parsed } as Fields);
+  }
+
+  // 50 contacts (100 statements) per database round trip.
+  for (let i = 0; i < valid.length; i += IMPORT_BATCH) {
+    const stmts = valid.slice(i, i + IMPORT_BATCH).flatMap((f) => insertStatements(f, actor).stmts);
+    await cdb.batch(stmts);
+    result.created += Math.min(IMPORT_BATCH, valid.length - i);
   }
   return ok(result);
 }

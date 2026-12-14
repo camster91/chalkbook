@@ -127,3 +127,35 @@ describe('audit', () => {
     expect(row.user_id).toBeNull();
   });
 });
+
+describe('companyDb.batch', () => {
+  const ins = (id: string, type = 'client') => ({
+    sql: `INSERT INTO contacts (id, company_id, name, type, created_at) VALUES (?2, ?1, 'N', ?3, 'now')`,
+    params: [id, type],
+  });
+  const count = (co: string) =>
+    companyDb(env.DB, co).first<{ n: number }>(`SELECT COUNT(*) AS n FROM contacts WHERE company_id = ?1`);
+
+  it('writes every statement, binds ?1, and an empty batch is a no-op', async () => {
+    const a = companyDb(env.DB, 'co_batch1');
+    await a.batch([]);
+    await a.batch([ins('b1'), ins('b2')]);
+    expect((await count('co_batch1'))!.n).toBe(2);
+  });
+
+  it('one unscoped statement throws and nothing is written', async () => {
+    const a = companyDb(env.DB, 'co_batch2');
+    await expect(a.batch([ins('b3'), { sql: `DELETE FROM contacts` }])).rejects.toThrow('unscoped query');
+    await expect(
+      a.batch([ins('b4'), { sql: `INSERT INTO contacts (id, company_id, name, type, created_at) VALUES (?2, 'co_x', 'N', 'client', 'now')`, params: ['b5'] }]),
+    ).rejects.toThrow('unscoped query');
+    expect((await count('co_batch2'))!.n).toBe(0);
+  });
+
+  it('a database failure in the second statement leaves the first unwritten', async () => {
+    const a = companyDb(env.DB, 'co_batch3');
+    await expect(a.batch([ins('b6'), ins('b7', 'nope')])).rejects.toThrow();
+    expect((await count('co_batch3'))!.n).toBe(0);
+  });
+});
+

@@ -12,9 +12,9 @@ const MAX_IMPORT_BYTES = 1_000_000;
 
 const failJson = (f: Failure) => ('field' in f && f.field ? { error: f.error, field: f.field } : { error: f.error });
 
+// requireUser has already refused users without a company, so the row exists.
 async function company(c: { env: { DB: D1Database }; var: AppEnv['Variables'] }) {
-  const id = c.var.user.companyId;
-  return id ? loadCompany(c.env.DB, id) : null;
+  return (await loadCompany(c.env.DB, c.var.user.companyId!))!;
 }
 
 const actorOf = (c: { var: AppEnv['Variables'] }): Actor => ({ actor: 'user', userId: c.var.user.id });
@@ -27,7 +27,6 @@ contactRoutes.get('/', async (c) => {
 // CSV text in the body (text/csv, text/plain, or JSON { csv }). Declared before /:id.
 contactRoutes.post('/import', async (c) => {
   const co = await company(c);
-  if (!co) return c.json({ error: 'no_company' }, 404);
   const declared = Number(c.req.header('content-length') ?? 0);
   if (declared > MAX_IMPORT_BYTES) return c.json({ error: 'too_large' }, 413);
   const bytes = await c.req.arrayBuffer();
@@ -49,7 +48,6 @@ contactRoutes.post('/import', async (c) => {
 
 contactRoutes.post('/', async (c) => {
   const co = await company(c);
-  if (!co) return c.json({ error: 'no_company' }, 404);
   const body = await c.req.json().catch(() => null);
   const res = await createContact(c.var.cdb, co, body, actorOf(c));
   if (!res.ok) return c.json(failJson(res.fail), res.fail.status);
@@ -64,7 +62,6 @@ contactRoutes.get('/:id', async (c) => {
 
 contactRoutes.patch('/:id', async (c) => {
   const co = await company(c);
-  if (!co) return c.json({ error: 'no_company' }, 404);
   const body = await c.req.json().catch(() => null);
   const res = await updateContact(c.var.cdb, co, c.req.param('id'), body, actorOf(c));
   if (!res.ok) return c.json(failJson(res.fail), res.fail.status);
@@ -73,7 +70,6 @@ contactRoutes.patch('/:id', async (c) => {
 
 contactRoutes.delete('/:id', async (c) => {
   const co = await company(c);
-  if (!co) return c.json({ error: 'no_company' }, 404);
   const res = await deleteContact(c.var.cdb, co, c.req.param('id'), actorOf(c));
   if (!res.ok) return c.json(failJson(res.fail), res.fail.status);
   return c.json({ ok: true });

@@ -1,5 +1,5 @@
-import { audit } from '../audit';
-import { bad, type Fail } from '../company-fields';
+import { auditStatement } from '../audit';
+import { bad, isFail, type Fail } from '../company-fields';
 import type { CompanyRow } from '../company';
 import { isProvince, type Province } from '../tax/rates';
 import { newId, type CompanyDb } from '../tenant';
@@ -28,9 +28,6 @@ export function jobJson(r: JobRow) {
     profitCents: r.profit_cents,
   };
 }
-
-// A job has a `status` field of its own, so the shared isFail (which looks for the key) cannot be used.
-const isFail = (v: object): v is Fail => typeof (v as { status?: unknown }).status === 'number';
 
 const MAX_TEXT = 200;
 const STATUSES = ['quoted', 'active', 'done'] as const;
@@ -115,13 +112,18 @@ export async function createJob(
   if (isFail(p)) return fail(p);
   const f = p as Fields & { address?: string | null };
   const id = newId();
-  await cdb.run(
-    `INSERT INTO jobs (id, company_id, name, client_id, address, province, status, created_at)
+  const row: JobRow = {
+    id, name: f.name, client_id: f.client_id, address: f.address ?? null, province: f.province,
+    status: f.status, created_at: new Date().toISOString(), profit_cents: 0,
+  };
+  await cdb.batch([
+    {
+      sql: `INSERT INTO jobs (id, company_id, name, client_id, address, province, status, created_at)
      VALUES (?2, ?1, ?3, ?4, ?5, ?6, ?7, ?8)`,
-    id, f.name, f.client_id, f.address ?? null, f.province, f.status, new Date().toISOString(),
-  );
-  const row = (await getJob(cdb, id))!;
-  await audit(cdb, { ...actor, entity: 'job', entityId: id, action: 'create', after: jobJson(row) });
+      params: [id, row.name, row.client_id, row.address, row.province, row.status, row.created_at],
+    },
+    auditStatement({ ...actor, entity: 'job', entityId: id, action: 'create', after: jobJson(row) }),
+  ]);
   return ok(row);
 }
 
@@ -137,16 +139,18 @@ export async function updateJob(
   const p = await parseJob(cdb, company, input, true);
   if (isFail(p)) return fail(p);
   const n = { ...before, ...p };
-  await cdb.run(
-    `UPDATE jobs SET name = ?3, client_id = ?4, address = ?5, province = ?6, status = ?7
+  // Money on the job does not change here, so profit_cents carries over from `before`.
+  await cdb.batch([
+    {
+      sql: `UPDATE jobs SET name = ?3, client_id = ?4, address = ?5, province = ?6, status = ?7
      WHERE company_id = ?1 AND id = ?2`,
-    id, n.name, n.client_id, n.address, n.province, n.status,
-  );
-  const after = (await getJob(cdb, id))!;
-  await audit(cdb, {
-    ...actor, entity: 'job', entityId: id, action: 'update', before: jobJson(before), after: jobJson(after),
-  });
-  return ok(after);
+      params: [id, n.name, n.client_id, n.address, n.province, n.status],
+    },
+    auditStatement({
+      ...actor, entity: 'job', entityId: id, action: 'update', before: jobJson(before), after: jobJson(n),
+    }),
+  ]);
+  return ok(n);
 }
 
 const JOB_REFS: [string, string][] = [
@@ -168,7 +172,9 @@ export async function deleteJob(
     const hit = await cdb.first(`SELECT 1 AS x FROM ${table} WHERE company_id = ?1 AND ${col} = ?2 LIMIT 1`, id);
     if (hit) return inUse;
   }
-  await cdb.run(`DELETE FROM jobs WHERE company_id = ?1 AND id = ?2`, id);
-  await audit(cdb, { ...actor, entity: 'job', entityId: id, action: 'delete', before: jobJson(before) });
+  await cdb.batch([
+    { sql: `DELETE FROM jobs WHERE company_id = ?1 AND id = ?2`, params: [id] },
+    auditStatement({ ...actor, entity: 'job', entityId: id, action: 'delete', before: jobJson(before) }),
+  ]);
   return ok(true);
 }

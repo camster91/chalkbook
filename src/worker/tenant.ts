@@ -3,6 +3,9 @@ export interface CompanyDb {
   all<T>(sql: string, ...params: unknown[]): Promise<T[]>;
   first<T>(sql: string, ...params: unknown[]): Promise<T | null>;
   run(sql: string, ...params: unknown[]): Promise<void>;
+  // Every statement goes through the same scope check as run/all; if any fails the check
+  // nothing is sent. D1 runs a batch as one transaction. Params start at ?2, as elsewhere.
+  batch(statements: { sql: string; params?: unknown[] }[]): Promise<void>;
 }
 
 export function newId(): string {
@@ -113,6 +116,12 @@ export function companyDb(db: D1Database, companyId: string): CompanyDb {
     },
     async run(sql: string, ...params: unknown[]) {
       await prepare(sql, params).run();
+    },
+    async batch(statements: { sql: string; params?: unknown[] }[]) {
+      if (statements.length === 0) return;
+      // prepare() checks each statement before anything reaches the database.
+      const prepared = statements.map((st) => prepare(st.sql, st.params ?? []));
+      await db.batch(prepared);
     },
   };
 }

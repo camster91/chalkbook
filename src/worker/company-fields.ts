@@ -5,7 +5,13 @@ import { isDate, isTimeZone } from './timezone';
 export type Fail = { status: 422; error: string; field?: string };
 
 export const bad = (field: string, error = 'invalid_input'): Fail => ({ status: 422, error, field });
-export const isFail = (v: unknown): v is Fail => typeof v === 'object' && v !== null && 'status' in v;
+// A Fail has a numeric status and a string error; a record with its own `status` field
+// (a job's 'quoted') has no `error`, so it is not mistaken for one.
+export const isFail = (v: unknown): v is Fail =>
+  typeof v === 'object' &&
+  v !== null &&
+  typeof (v as { status?: unknown }).status === 'number' &&
+  typeof (v as { error?: unknown }).error === 'string';
 
 export interface Fields {
   name: string;
