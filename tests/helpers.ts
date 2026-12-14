@@ -44,6 +44,15 @@ export function post(body: unknown, cookie?: string, method = 'POST'): RequestIn
 
 export const get = (cookie?: string): RequestInit => ({ headers: cookie ? { cookie } : {} });
 
+export const verifyGet = (token: string) => api(`/api/auth/verify?token=${token}`, { redirect: 'manual' });
+export const verifyPost = (token: string) =>
+  api('/api/auth/verify', {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: `token=${token}`,
+  });
+
 export function lastEmailToken(): string {
   const m = /token=([0-9a-f]{64})/.exec(sentEmails.at(-1)?.text ?? '');
   if (!m) throw new Error('no sign-in email captured');
@@ -81,6 +90,6 @@ export async function signUp(
 // Signs in through the real link flow; the user has no company yet.
 export async function signInByLink(email: string): Promise<string> {
   await api('/api/auth/link', post({ email }));
-  const res = await api(`/api/auth/verify?token=${lastEmailToken()}`, { redirect: 'manual' });
+  const res = await verifyPost(lastEmailToken());
   return /cb_session=[^;]+/.exec(res.headers.get('set-cookie') ?? '')![0];
 }

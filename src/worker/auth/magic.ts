@@ -41,8 +41,17 @@ async function withinLimits(db: D1Database, email: string, ip: string, now: numb
 
 export type LinkResult = 'sent' | 'limited';
 
+// Housekeeping on every link request: tokens expired over a day ago, counters over two hours old.
+async function cleanup(db: D1Database, now: number): Promise<void> {
+  await db.batch([
+    db.prepare(`DELETE FROM login_tokens WHERE expires_at < ?1`).bind(new Date(now - 24 * HOUR_MS).toISOString()),
+    db.prepare(`DELETE FROM rate_limits WHERE window_start < ?1`).bind(new Date(now - 2 * HOUR_MS).toISOString()),
+  ]);
+}
+
 export async function requestLink(env: Env, email: string, ip: string, origin: string): Promise<LinkResult> {
   const now = Date.now();
+  await cleanup(env.DB, now);
   if (!(await withinLimits(env.DB, email, ip, now))) return 'limited';
   const token = randomHex(32);
   const expires = new Date(now + TOKEN_MINUTES * 60_000).toISOString();
@@ -63,6 +72,17 @@ export async function requestLink(env: Env, email: string, ip: string, origin: s
     console.error('sign-in email failed', err);
   }
   return 'sent';
+}
+
+// True when the token exists, is unused and is not expired. Does not consume it, so a mail
+// scanner opening the link cannot burn it.
+export async function isLinkValid(db: D1Database, token: string): Promise<boolean> {
+  if (!/^[0-9a-f]{64}$/.test(token)) return false;
+  const row = await db
+    .prepare(`SELECT 1 AS ok FROM login_tokens WHERE token_hash = ?1 AND used_at IS NULL AND expires_at > ?2`)
+    .bind(await sha256Hex(token), new Date().toISOString())
+    .first();
+  return row !== null;
 }
 
 // Consumes the token (single use, not expired) and returns the user id, creating the user on

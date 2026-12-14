@@ -42,15 +42,20 @@ export async function createSession(db: D1Database, userId: string): Promise<str
 }
 
 export async function readSession(db: D1Database, raw: string): Promise<AuthUser | null> {
+  const hash = await sha256Hex(raw);
   const row = await db
     .prepare(
-      `SELECT u.id, u.email, u.company_id, u.is_admin
+      `SELECT u.id, u.email, u.company_id, u.is_admin, s.expires_at
        FROM sessions s JOIN users u ON u.id = s.user_id
-       WHERE s.id = ?1 AND s.expires_at > ?2`,
+       WHERE s.id = ?1`,
     )
-    .bind(await sha256Hex(raw), new Date().toISOString())
-    .first<{ id: string; email: string; company_id: string | null; is_admin: number }>();
+    .bind(hash)
+    .first<{ id: string; email: string; company_id: string | null; is_admin: number; expires_at: string }>();
   if (!row) return null;
+  if (row.expires_at <= new Date().toISOString()) {
+    await db.prepare(`DELETE FROM sessions WHERE id = ?1`).bind(hash).run();
+    return null;
+  }
   return { id: row.id, email: row.email, companyId: row.company_id, isAdmin: row.is_admin === 1 };
 }
 

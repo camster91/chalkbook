@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { Env } from '../env';
-import { normalizeEmail, requestLink, verifyLink } from '../auth/magic';
+import { APP_NAME } from '../../shared/brand';
+import { isLinkValid, normalizeEmail, requestLink, verifyLink } from '../auth/magic';
 import {
   clearSessionCookie,
   createSession,
@@ -23,8 +24,54 @@ authRoutes.post('/link', async (c) => {
   return c.json({ ok: true });
 });
 
+const esc = (v: string) =>
+  v.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
+
+function page(title: string, body: string): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+    `<title>${esc(title)}</title></head><body style="font-family:system-ui,sans-serif;max-width:28rem;margin:4rem auto;padding:0 1rem">` +
+    `<h1>${esc(APP_NAME)}</h1>${body}</body></html>`;
+}
+
+const PAGE_HEADERS = {
+  'content-type': 'text/html; charset=utf-8',
+  'cache-control': 'no-store',
+  'referrer-policy': 'no-referrer',
+};
+
+// Step 1: opening the link only shows a button. It does not use up the token, so a mail
+// scanner that fetches the link cannot burn it.
 authRoutes.get('/verify', async (c) => {
-  const userId = await verifyLink(c.env.DB, c.req.query('token') ?? '');
+  const token = c.req.query('token') ?? '';
+  if (!(await isLinkValid(c.env.DB, token))) {
+    return c.html(
+      page('Link not valid', `<p>This sign-in link is not valid. It may have expired or already been used.</p><p><a href="/signin">Get a new link</a></p>`),
+      400,
+      PAGE_HEADERS,
+    );
+  }
+  return c.html(
+    page(
+      'Sign in',
+      `<form method="post" action="/api/auth/verify"><input type="hidden" name="token" value="${esc(token)}">` +
+        `<button type="submit" style="min-height:44px;padding:0 1.5rem;font-size:1rem">Sign in</button></form>`,
+    ),
+    200,
+    PAGE_HEADERS,
+  );
+});
+
+// Step 2: the button posts the token. This uses it up and starts the session.
+authRoutes.post('/verify', async (c) => {
+  let token = '';
+  if ((c.req.header('content-type') ?? '').includes('application/json')) {
+    const body = (await c.req.json().catch(() => null)) as { token?: unknown } | null;
+    token = typeof body?.token === 'string' ? body.token : '';
+  } else {
+    const form = await c.req.parseBody().catch(() => ({}) as Record<string, unknown>);
+    token = typeof form.token === 'string' ? form.token : '';
+  }
+  const userId = await verifyLink(c.env.DB, token);
   if (!userId) return c.json({ error: 'invalid_token' }, 400);
   setSessionCookie(c, await createSession(c.env.DB, userId));
   return c.redirect('/', 302);

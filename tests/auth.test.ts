@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { companyDb } from '../src/worker/tenant';
 import { APP_NAME } from '../src/shared/brand';
-import { api, get, lastEmailToken, post, resetAuthState, sentEmails, signInByLink, signUp } from './helpers';
+import { api, get, lastEmailToken, post, resetAuthState, sentEmails, signInByLink, signUp, verifyGet, verifyPost } from './helpers';
 
 beforeEach(resetAuthState);
 
@@ -15,10 +15,22 @@ const setup = {
 };
 
 describe('sign-in link', () => {
-  it('link then verify signs in and a reused token fails', async () => {
+  it('opening the link twice does not use it up; one POST signs in; a second POST is 400', async () => {
     await api('/api/auth/link', post({ email: 'a@b.ca' }));
     const token = lastEmailToken();
-    const r1 = await api(`/api/auth/verify?token=${token}`, { redirect: 'manual' });
+    for (let i = 0; i < 2; i++) {
+      const page = await verifyGet(token);
+      expect(page.status).toBe(200);
+      expect(page.headers.get('set-cookie')).toBeNull();
+      expect(page.headers.get('cache-control')).toBe('no-store');
+      expect(page.headers.get('referrer-policy')).toBe('no-referrer');
+      const html = await page.text();
+      expect(html).toContain('Sign in');
+      expect(html).toContain(APP_NAME);
+      expect(html).toContain(`value="${token}"`);
+      expect(html).not.toMatch(/https?:\/\//);
+    }
+    const r1 = await verifyPost(token);
     expect(r1.status).toBe(302);
     expect(r1.headers.get('location')).toBe('/');
     const cookie = r1.headers.get('set-cookie')!;
@@ -28,15 +40,24 @@ describe('sign-in link', () => {
     expect(cookie).toMatch(/SameSite=Lax/i);
     expect(cookie).toContain('Path=/');
     expect(cookie).toContain('Max-Age=2592000');
-    const r2 = await api(`/api/auth/verify?token=${token}`, { redirect: 'manual' });
-    expect(r2.status).toBe(400);
+    expect((await verifyPost(token)).status).toBe(400);
+    expect((await verifyGet(token)).status).toBe(400);
   });
 
-  it('an expired token fails', async () => {
+  it('POST also accepts JSON', async () => {
+    await api('/api/auth/link', post({ email: 'a@b.ca' }));
+    const res = await api('/api/auth/verify', { ...post({ token: lastEmailToken() }), redirect: 'manual' });
+    expect(res.status).toBe(302);
+  });
+
+  it('an expired token fails on GET and POST', async () => {
     await api('/api/auth/link', post({ email: 'a@b.ca' }));
     await env.DB.prepare(`UPDATE login_tokens SET expires_at = ?1`).bind(new Date(Date.now() - 1000).toISOString()).run();
-    const res = await api(`/api/auth/verify?token=${lastEmailToken()}`, { redirect: 'manual' });
-    expect(res.status).toBe(400);
+    const token = lastEmailToken();
+    const g = await verifyGet(token);
+    expect(g.status).toBe(400);
+    expect(await g.text()).toContain('/signin');
+    expect((await verifyPost(token)).status).toBe(400);
   });
 
   it('unknown email still returns 200 so emails cannot be probed', async () => {
@@ -54,7 +75,7 @@ describe('sign-in link', () => {
     expect(sentEmails[0].text).toContain(APP_NAME);
     expect(JSON.stringify(sentEmails[0])).not.toMatch(/chalkbook/i);
     expect(sentEmails[0].from).toBe('noreply@example.test');
-    const login = await api(`/api/auth/verify?token=${token}`, { redirect: 'manual' });
+    const login = await verifyPost(token);
     const raw = /cb_session=([^;]+)/.exec(login.headers.get('set-cookie')!)![1];
     const s = await env.DB.prepare(`SELECT id FROM sessions`).all<{ id: string }>();
     expect(s.results[0].id).not.toBe(raw);
@@ -82,6 +103,23 @@ describe('sign-in link', () => {
     expect(res.status).toBe(429);
   });
 
+  it('a link request deletes old login tokens and rate-limit rows', async () => {
+    const old = new Date(Date.now() - 25 * 3_600_000).toISOString();
+    const recent = new Date(Date.now() - 3_600_000).toISOString();
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO login_tokens (token_hash, email, expires_at) VALUES ('old', 'x@b.ca', ?1), ('new', 'x@b.ca', ?2)`).bind(old, recent),
+      env.DB.prepare(`INSERT INTO rate_limits (key, window_start, count) VALUES ('k', ?1, 1), ('k', ?2, 1)`).bind(
+        new Date(Date.now() - 3 * 3_600_000).toISOString(),
+        new Date().toISOString(),
+      ),
+    ]);
+    await api('/api/auth/link', post({ email: 'a@b.ca' }));
+    const t = await env.DB.prepare(`SELECT token_hash FROM login_tokens WHERE email = 'x@b.ca'`).all<{ token_hash: string }>();
+    expect(t.results.map((r) => r.token_hash)).toEqual(['new']);
+    const r = await env.DB.prepare(`SELECT key FROM rate_limits WHERE key = 'k'`).all();
+    expect(r.results.length).toBe(1);
+  });
+
   it('logout ends the session', async () => {
     const cookie = await signInByLink('a@b.ca');
     expect((await api('/api/me', get(cookie))).status).toBe(200);
@@ -100,6 +138,8 @@ describe('sessions and users', () => {
     const { cookie } = await signUp();
     await env.DB.prepare(`UPDATE sessions SET expires_at = ?1`).bind(new Date(Date.now() - 1000).toISOString()).run();
     expect((await api('/api/me', get(cookie))).status).toBe(401);
+    const n = await env.DB.prepare(`SELECT COUNT(*) AS n FROM sessions`).first<{ n: number }>();
+    expect(n!.n).toBe(0);
   });
 
   it('api routes need a company', async () => {
