@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { expect, it } from 'vitest';
-import { app } from '../src/worker/index';
+import { app } from '../src/worker/app';
 import { get, signUp } from './helpers';
 
 it('unknown /api paths are a JSON 404 for a signed-in user', async () => {

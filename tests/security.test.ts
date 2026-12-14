@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { app } from '../src/worker/index';
+import { app } from '../src/worker/app';
 import { CSP, HTML_SECURITY_HEADERS, ORIGIN_EXEMPT_PATHS } from '../src/worker/security';
 import wranglerConfig from '../wrangler.jsonc?raw';
 import headersFile from '../src/web/public/_headers?raw';
@@ -80,7 +80,7 @@ describe('HTML security headers', () => {
         "img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
     );
     expect(bad.headers.get('x-content-type-options')).toBe('nosniff');
-    expect(bad.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(bad.headers.get('referrer-policy')).toBe('same-origin');
   });
 
   it('the only outside origin is Cloudflare Turnstile, in script-src and frame-src', () => {

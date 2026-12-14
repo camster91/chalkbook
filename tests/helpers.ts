@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import { app } from '../src/worker/index';
+import { app } from '../src/worker/app';
 import { createSession } from '../src/worker/auth/session';
 import { setSetting } from '../src/worker/settings';
 import type { Province } from '../src/worker/tax/rates';
