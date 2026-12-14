@@ -8,12 +8,22 @@ export interface Actor {
 
 // 409 is a conflict with the record's current state (locked, has_payments, applied, ...).
 // 413 and 415 are for uploads (too large, not an accepted image). `existingId` names the record
-// a refused possible duplicate would repeat.
+// a refused possible duplicate would repeat. 403 is a person-only action asked for by the AI.
+// must_register_gst carries the small supplier dates (see tax/threshold.ts).
 export type Failure =
   | Fail
+  | MustRegister
+  | { status: 403; error: 'person_only' }
   | { status: 404; error: 'not_found' }
   | { status: 409; error: string; existingId?: string }
   | { status: 413 | 415; error: string };
+export interface MustRegister {
+  status: 422;
+  error: 'must_register_gst';
+  chargeFrom: string;
+  registerBy: string;
+  message: string;
+}
 export type Result<T> = { ok: true; value: T } | { ok: false; fail: Failure };
 
 export const ok = <T>(value: T): Result<T> => ({ ok: true, value });

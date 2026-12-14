@@ -8,8 +8,10 @@ import { depositRoutes } from './routes/deposits';
 import { documentRoutes } from './routes/documents';
 import { expenseRoutes } from './routes/expenses';
 import { jobRoutes } from './routes/jobs';
+import { overviewRoutes } from './routes/overview';
 import { paymentRoutes } from './routes/payments';
 import { publicRoutes } from './routes/public';
+import { reportRoutes } from './routes/reports';
 import { tripRoutes } from './routes/trips';
 import { htmlHeaders, originCheck } from './security';
 
@@ -35,6 +37,8 @@ app.route('/api/payments', paymentRoutes);
 app.route('/api/deposits', depositRoutes);
 app.route('/api/expenses', expenseRoutes);
 app.route('/api/trips', tripRoutes);
+app.route('/api/reports', reportRoutes);
+app.route('/api', overviewRoutes);
 app.route('/api/admin', adminRoutes);
 
 // Unknown /api paths are JSON 404s; anything else is the React single-page app.

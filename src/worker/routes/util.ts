@@ -6,7 +6,9 @@ import type { Actor, Failure, Result } from '../services/types';
 type C = Context<AppEnv>;
 
 export const failJson = (f: Failure) =>
-  'field' in f && f.field
+  'chargeFrom' in f
+    ? { error: f.error, chargeFrom: f.chargeFrom, registerBy: f.registerBy, message: f.message }
+    : 'field' in f && f.field
     ? { error: f.error, field: f.field }
     : 'existingId' in f && f.existingId
       ? { error: f.error, existingId: f.existingId }

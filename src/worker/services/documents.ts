@@ -2,11 +2,13 @@ import { auditStatement } from '../audit';
 import { bad, isFail, type Fail } from '../company-fields';
 import type { CompanyRow } from '../company';
 import { documentTotals, lineCents } from '../tax/calc';
+import { taxable } from '../tax/eligibility';
 import { rateFor, type Province } from '../tax/rates';
 import { newId, type CompanyDb } from '../tenant';
 import {
   addDays, checkDate, companyToday, isGuardError, listPaymentRows, paymentJson, type PaymentOut,
 } from './ledger';
+import { mustRegisterProblem } from './sales';
 import { conflict, fail, notFound, ok, type Actor, type Result } from './types';
 
 export type DocKind = 'quote' | 'invoice';
@@ -150,7 +152,7 @@ const SORTS: Record<string, (dir: string) => string> = {
 };
 
 // LIKE pattern for "contains q", with \ % _ taken literally.
-const likeContains = (q: string) => `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+export const likeContains = (q: string) => `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
 
 export async function listDocuments(
   cdb: CompanyDb,
@@ -234,13 +236,6 @@ function checkLines(v: unknown): LineIn[] | Fail {
   return out;
 }
 
-// Tax applies when the company is registered and the document is dated on or after the
-// registration date. A registered company with no date on file (older data) is taxed throughout.
-function isTaxed(company: CompanyRow, issueDate: string): boolean {
-  if (company.gst_registered !== 1) return false;
-  return company.gst_registered_from === null || issueDate >= company.gst_registered_from;
-}
-
 // Validates a whole document body and works out province, tax and totals. `b` is the full set of
 // values (for PATCH, the stored values with the body laid over them).
 async function checkInput(cdb: CompanyDb, company: CompanyRow, b: Record<string, unknown>): Promise<Checked | Fail> {
@@ -294,7 +289,7 @@ async function checkInput(cdb: CompanyDb, company: CompanyRow, b: Record<string,
   const taxProvince = jobProvince ?? client.province ?? company.province;
   let taxLabel = '';
   let taxBp = 0;
-  if (isTaxed(company, issueDate)) {
+  if (taxable(company, issueDate)) {
     try {
       const rate = rateFor(taxProvince, issueDate);
       taxLabel = rate.label;
@@ -402,6 +397,8 @@ export async function createDocument(
   if (isFail(b)) return fail(b);
   const v = await checkInput(cdb, company, b);
   if (isFail(v)) return fail(v);
+  const must = await mustRegisterProblem(cdb, company, v, now);
+  if (must) return fail(must);
   const res = await insertDocument(cdb, v, actor);
   if (!res.ok) return res;
   return getDocument(cdb, company, res.value, now);
@@ -497,7 +494,10 @@ export async function sendDocument(
 ): Promise<Result<DocumentOut>> {
   const cur = await getRow(cdb, id, companyToday(company, now));
   if (!cur) return notFound;
-  if (cur.status !== 'draft' || !(await transition(cdb, id, 'draft', 'sent', actor, 'send'))) return conflict('invalid_status');
+  if (cur.status !== 'draft') return conflict('invalid_status');
+  const must = await mustRegisterProblem(cdb, company, { kind: cur.kind, issueDate: cur.issue_date, subtotalCents: cur.subtotal_cents }, now);
+  if (must) return fail(must);
+  if (!(await transition(cdb, id, 'draft', 'sent', actor, 'send'))) return conflict('invalid_status');
   return getDocument(cdb, company, id, now);
 }
 
@@ -519,6 +519,8 @@ export async function convertQuote(
     kind: 'invoice', clientId: cur.client_id, jobId: cur.job_id, issueDate: companyToday(company, now), notes: cur.notes, lines,
   });
   if (isFail(v)) return fail(v);
+  const must = await mustRegisterProblem(cdb, company, v, now);
+  if (must) return fail(must);
   const res = await insertDocument(cdb, v, actor, (invoiceId) => [
     {
       sql: `UPDATE documents SET status = CASE WHEN status IN ('draft', 'sent') THEN 'accepted' ELSE NULL END
