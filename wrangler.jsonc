@@ -1,0 +1,26 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "chalkbook",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./dist/web",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/mcp", "/mcp/*", "/d/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "chalkbook",
+      "database_id": "TO_BE_SET_AT_DEPLOY",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    { "binding": "RECEIPTS", "bucket_name": "chalkbook-receipts" }
+  ],
+  "send_email": [{ "name": "EMAIL" }],
+  "observability": { "enabled": true }
+}
