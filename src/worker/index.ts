@@ -2,8 +2,12 @@ import { Hono } from 'hono';
 import { requireUser, type AppEnv } from './auth/session';
 import { authRoutes, meRoutes } from './routes/auth';
 import { companyRoutes } from './routes/company';
+import { htmlHeaders, originCheck } from './security';
 
 const app = new Hono<AppEnv>();
+
+app.use('*', htmlHeaders);
+app.use('*', originCheck);
 
 app.get('/api/health', (c) => c.json({ ok: true }));
 app.route('/api/auth', authRoutes);
