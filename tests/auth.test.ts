@@ -204,7 +204,7 @@ describe('company setup', () => {
       `SELECT entity, action, actor FROM audit_log WHERE company_id = ?1`,
     );
     expect(audit).toEqual([{ entity: 'company', action: 'create', actor: 'user' }]);
-    expect((await api('/api/jobs', get(cookie))).status).toBe(404);
+    expect((await api('/api/nope', get(cookie))).status).toBe(404);
   });
 
   it('a second company for the same user is 409', async () => {

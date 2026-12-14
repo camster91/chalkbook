@@ -1,0 +1,174 @@
+import { audit } from '../audit';
+import { bad, type Fail } from '../company-fields';
+import type { CompanyRow } from '../company';
+import { isProvince, type Province } from '../tax/rates';
+import { newId, type CompanyDb } from '../tenant';
+import { fail, inUse, notFound, ok, type Actor, type Result } from './types';
+
+export interface JobRow {
+  id: string;
+  name: string;
+  client_id: string | null;
+  address: string | null;
+  province: Province;
+  status: 'quoted' | 'active' | 'done';
+  created_at: string;
+  profit_cents: number;
+}
+
+export function jobJson(r: JobRow) {
+  return {
+    id: r.id,
+    name: r.name,
+    clientId: r.client_id,
+    address: r.address,
+    province: r.province,
+    status: r.status,
+    createdAt: r.created_at,
+    profitCents: r.profit_cents,
+  };
+}
+
+// A job has a `status` field of its own, so the shared isFail (which looks for the key) cannot be used.
+const isFail = (v: object): v is Fail => typeof (v as { status?: unknown }).status === 'number';
+
+const MAX_TEXT = 200;
+const STATUSES = ['quoted', 'active', 'done'] as const;
+
+// Payments on the job's invoices minus the job's expenses, each summed in its own subquery so
+// the two never multiply each other. Removed payments and expenses are left out.
+const SELECT_JOB = `
+  SELECT j.id, j.name, j.client_id, j.address, j.province, j.status, j.created_at,
+    (SELECT COALESCE(SUM(p.amount_cents), 0) FROM payments p
+       JOIN documents d ON d.id = p.document_id AND d.company_id = ?1
+       WHERE p.company_id = ?1 AND p.removed_at IS NULL AND d.job_id = j.id AND d.kind = 'invoice')
+    - (SELECT COALESCE(SUM(e.total_cents), 0) FROM expenses e
+       WHERE e.company_id = ?1 AND e.removed_at IS NULL AND e.job_id = j.id) AS profit_cents
+  FROM jobs j`;
+
+export async function listJobs(cdb: CompanyDb): Promise<JobRow[]> {
+  return cdb.all<JobRow>(`${SELECT_JOB} WHERE j.company_id = ?1 ORDER BY j.created_at DESC, j.id`);
+}
+
+export function getJob(cdb: CompanyDb, id: string): Promise<JobRow | null> {
+  return cdb.first<JobRow>(`${SELECT_JOB} WHERE j.company_id = ?1 AND j.id = ?2`, id);
+}
+
+interface Fields {
+  name: string;
+  client_id: string;
+  address: string | null;
+  province: Province;
+  status: JobRow['status'];
+}
+
+async function parseJob(
+  cdb: CompanyDb,
+  company: CompanyRow,
+  body: unknown,
+  partial: boolean,
+): Promise<Partial<Fields> | Fail> {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return bad('body', 'invalid');
+  const b = body as Record<string, unknown>;
+  const out: Partial<Fields> = {};
+
+  if ('name' in b || !partial) {
+    const name = typeof b.name === 'string' ? b.name.trim() : '';
+    if (name === '' || name.length > MAX_TEXT) return bad('name', 'invalid');
+    out.name = name;
+  }
+  if ('address' in b) {
+    if (b.address === null) out.address = null;
+    else if (typeof b.address !== 'string' || b.address.trim().length > MAX_TEXT) return bad('address', 'invalid');
+    else out.address = b.address.trim() === '' ? null : b.address.trim();
+  }
+  if ('province' in b && b.province !== null && b.province !== '') {
+    if (!isProvince(b.province)) return bad('province', 'invalid');
+    out.province = b.province;
+  } else if (!partial) out.province = company.province;
+  else if ('province' in b) out.province = company.province;
+
+  if ('status' in b || !partial) {
+    const s = 'status' in b ? b.status : 'quoted';
+    if (!(STATUSES as readonly unknown[]).includes(s)) return bad('status', 'invalid');
+    out.status = s as JobRow['status'];
+  }
+  if ('clientId' in b || !partial) {
+    if (typeof b.clientId !== 'string' || b.clientId === '') return bad('clientId', 'invalid');
+    const client = await cdb.first<{ type: string }>(
+      `SELECT type FROM contacts WHERE company_id = ?1 AND id = ?2`,
+      b.clientId,
+    );
+    if (!client || client.type !== 'client') return bad('clientId', 'invalid');
+    out.client_id = b.clientId;
+  }
+  return out;
+}
+
+export async function createJob(
+  cdb: CompanyDb,
+  company: CompanyRow,
+  input: unknown,
+  actor: Actor,
+): Promise<Result<JobRow>> {
+  const p = await parseJob(cdb, company, input, false);
+  if (isFail(p)) return fail(p);
+  const f = p as Fields & { address?: string | null };
+  const id = newId();
+  await cdb.run(
+    `INSERT INTO jobs (id, company_id, name, client_id, address, province, status, created_at)
+     VALUES (?2, ?1, ?3, ?4, ?5, ?6, ?7, ?8)`,
+    id, f.name, f.client_id, f.address ?? null, f.province, f.status, new Date().toISOString(),
+  );
+  const row = (await getJob(cdb, id))!;
+  await audit(cdb, { ...actor, entity: 'job', entityId: id, action: 'create', after: jobJson(row) });
+  return ok(row);
+}
+
+export async function updateJob(
+  cdb: CompanyDb,
+  company: CompanyRow,
+  id: string,
+  input: unknown,
+  actor: Actor,
+): Promise<Result<JobRow>> {
+  const before = await getJob(cdb, id);
+  if (!before) return notFound;
+  const p = await parseJob(cdb, company, input, true);
+  if (isFail(p)) return fail(p);
+  const n = { ...before, ...p };
+  await cdb.run(
+    `UPDATE jobs SET name = ?3, client_id = ?4, address = ?5, province = ?6, status = ?7
+     WHERE company_id = ?1 AND id = ?2`,
+    id, n.name, n.client_id, n.address, n.province, n.status,
+  );
+  const after = (await getJob(cdb, id))!;
+  await audit(cdb, {
+    ...actor, entity: 'job', entityId: id, action: 'update', before: jobJson(before), after: jobJson(after),
+  });
+  return ok(after);
+}
+
+const JOB_REFS: [string, string][] = [
+  ['documents', 'job_id'],
+  ['expenses', 'job_id'],
+  ['trips', 'job_id'],
+  ['deposits', 'job_id'],
+];
+
+export async function deleteJob(
+  cdb: CompanyDb,
+  _company: CompanyRow,
+  id: string,
+  actor: Actor,
+): Promise<Result<true>> {
+  const before = await getJob(cdb, id);
+  if (!before) return notFound;
+  for (const [table, col] of JOB_REFS) {
+    const hit = await cdb.first(`SELECT 1 AS x FROM ${table} WHERE company_id = ?1 AND ${col} = ?2 LIMIT 1`, id);
+    if (hit) return inUse;
+  }
+  await cdb.run(`DELETE FROM jobs WHERE company_id = ?1 AND id = ?2`, id);
+  await audit(cdb, { ...actor, entity: 'job', entityId: id, action: 'delete', before: jobJson(before) });
+  return ok(true);
+}
