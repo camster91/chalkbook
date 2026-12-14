@@ -5,7 +5,7 @@ export interface AuditEvent {
   userId?: string;
   entity: string;
   entityId: string;
-  action: 'create' | 'update' | 'send' | 'void' | 'confirm' | 'delete' | 'apply';
+  action: 'create' | 'update' | 'send' | 'convert' | 'void' | 'confirm' | 'delete' | 'restore' | 'apply';
   before?: unknown;
   after?: unknown;
 }

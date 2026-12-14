@@ -6,6 +6,10 @@ export interface CompanyDb {
   // Every statement goes through the same scope check as run/all; if any fails the check
   // nothing is sent. D1 runs a batch as one transaction. Params start at ?2, as elsewhere.
   batch(statements: { sql: string; params?: unknown[] }[]): Promise<void>;
+  // Takes this company's next quote or invoice number and advances the counter in the same
+  // statement, so two callers never get the same number. Fixed SQL keyed by this wrapper's own
+  // company id (the companies row has no company_id column, so it cannot pass the check above).
+  nextNumber(kind: 'invoice' | 'quote'): Promise<number>;
 }
 
 export function newId(): string {
@@ -122,6 +126,15 @@ export function companyDb(db: D1Database, companyId: string): CompanyDb {
       // prepare() checks each statement before anything reaches the database.
       const prepared = statements.map((st) => prepare(st.sql, st.params ?? []));
       await db.batch(prepared);
+    },
+    async nextNumber(kind: 'invoice' | 'quote') {
+      const col = kind === 'invoice' ? 'next_invoice_number' : 'next_quote_number';
+      const row = await db
+        .prepare(`UPDATE companies SET ${col} = COALESCE(${col}, 1) + 1 WHERE id = ?1 RETURNING ${col} - 1 AS n`)
+        .bind(companyId)
+        .first<{ n: number }>();
+      if (!row) throw new Error('company not found');
+      return row.n;
     },
   };
 }

@@ -1,0 +1,662 @@
+import { auditStatement } from '../audit';
+import { bad, isFail, type Fail } from '../company-fields';
+import type { CompanyRow } from '../company';
+import { documentTotals, lineCents } from '../tax/calc';
+import { rateFor, type Province } from '../tax/rates';
+import { newId, type CompanyDb } from '../tenant';
+import {
+  addDays, checkDate, companyToday, isGuardError, listPaymentRows, paymentJson, type PaymentOut,
+} from './ledger';
+import { conflict, fail, notFound, ok, type Actor, type Result } from './types';
+
+export type DocKind = 'quote' | 'invoice';
+export type DocStatus = 'draft' | 'sent' | 'accepted' | 'declined' | 'partial' | 'paid' | 'void';
+export const DISPLAY_STATUSES = ['Draft', 'Pending', 'Overdue', 'Paid', 'Void', 'Sent', 'Accepted', 'Declined'] as const;
+export type DisplayStatus = (typeof DISPLAY_STATUSES)[number];
+
+const MAX_LINES = 200;
+const MAX_DESCRIPTION = 500;
+const MAX_NOTES = 2000;
+const MAX_QUERY = 200;
+const MAX_ID = 100;
+const NUMBER_TRIES = 5;
+export const DUE_DAYS = 30;
+
+export interface DocumentRow {
+  id: string;
+  client_id: string;
+  job_id: string | null;
+  kind: DocKind;
+  number: string;
+  status: DocStatus;
+  issue_date: string;
+  due_date: string | null;
+  tax_province: Province;
+  tax_label: string;
+  tax_bp: number;
+  subtotal_cents: number;
+  tax_cents: number;
+  total_cents: number;
+  public_token: string;
+  notes: string | null;
+  entered_by: 'user' | 'ai';
+  confirmed_at: string | null;
+  created_at: string;
+  client_name: string;
+  paid_cents: number;
+  display_status: DisplayStatus;
+}
+
+interface LineRow {
+  description: string;
+  qty_hundredths: number;
+  unit_cents: number;
+  line_cents: number;
+}
+
+export interface LineOut {
+  description: string;
+  qtyHundredths: number;
+  unitCents: number;
+  lineCents: number;
+}
+
+export function documentJson(r: DocumentRow) {
+  return {
+    id: r.id,
+    kind: r.kind,
+    number: r.number,
+    status: r.status,
+    displayStatus: r.display_status,
+    clientId: r.client_id,
+    clientName: r.client_name,
+    jobId: r.job_id,
+    issueDate: r.issue_date,
+    dueDate: r.due_date,
+    taxProvince: r.tax_province,
+    taxLabel: r.tax_label,
+    taxBp: r.tax_bp,
+    subtotalCents: r.subtotal_cents,
+    taxCents: r.tax_cents,
+    totalCents: r.total_cents,
+    paidCents: r.paid_cents,
+    balanceCents: r.status === 'void' ? 0 : r.total_cents - r.paid_cents,
+    notes: r.notes,
+    publicToken: r.public_token,
+    enteredBy: r.entered_by,
+    confirmedAt: r.confirmed_at,
+    createdAt: r.created_at,
+  };
+}
+export type DocumentOut = ReturnType<typeof documentJson> & { lines?: LineOut[]; payments?: PaymentOut[] };
+
+// ?2 is always "today" in the company's time zone; it decides Overdue. Stored status never changes.
+const DISPLAY = `CASE
+    WHEN d.kind = 'quote' THEN (CASE d.status WHEN 'draft' THEN 'Draft' WHEN 'sent' THEN 'Sent'
+      WHEN 'accepted' THEN 'Accepted' ELSE 'Declined' END)
+    WHEN d.status = 'draft' THEN 'Draft'
+    WHEN d.status = 'void' THEN 'Void'
+    WHEN d.status = 'paid' THEN 'Paid'
+    WHEN d.due_date IS NOT NULL AND d.due_date < ?2 THEN 'Overdue'
+    ELSE 'Pending' END`;
+
+const SELECT_DOC = `SELECT d.id, d.client_id, d.job_id, d.kind, d.number, d.status, d.issue_date, d.due_date,
+    d.tax_province, d.tax_label, d.tax_bp, d.subtotal_cents, d.tax_cents, d.total_cents, d.public_token, d.notes,
+    d.entered_by, d.confirmed_at, d.created_at, c.name AS client_name,
+    (SELECT COALESCE(SUM(p.amount_cents), 0) FROM payments p
+       WHERE p.company_id = ?1 AND p.document_id = d.id AND p.removed_at IS NULL) AS paid_cents,
+    ${DISPLAY} AS display_status
+  FROM documents d JOIN contacts c ON c.id = d.client_id AND c.company_id = ?1`;
+
+function getRow(cdb: CompanyDb, id: string, today: string): Promise<DocumentRow | null> {
+  return cdb.first<DocumentRow>(`${SELECT_DOC} WHERE d.company_id = ?1 AND d.id = ?3`, today, id);
+}
+
+function getLines(cdb: CompanyDb, documentId: string): Promise<LineRow[]> {
+  return cdb.all<LineRow>(
+    `SELECT description, qty_hundredths, unit_cents, line_cents FROM document_lines
+     WHERE company_id = ?1 AND document_id = ?2 ORDER BY position`,
+    documentId,
+  );
+}
+
+const lineJson = (l: LineRow): LineOut => ({
+  description: l.description,
+  qtyHundredths: l.qty_hundredths,
+  unitCents: l.unit_cents,
+  lineCents: l.line_cents,
+});
+
+// One document with its lines and non-removed payments.
+export async function getDocument(
+  cdb: CompanyDb,
+  company: CompanyRow,
+  id: string,
+  now: Date = new Date(),
+): Promise<Result<DocumentOut>> {
+  const row = await getRow(cdb, id, companyToday(company, now));
+  if (!row) return notFound;
+  const [lines, payments] = await Promise.all([getLines(cdb, id), listPaymentRows(cdb, id)]);
+  return ok({ ...documentJson(row), lines: lines.map(lineJson), payments: payments.map(paymentJson) });
+}
+
+// ---- list ----
+
+const SORTS: Record<string, (dir: string) => string> = {
+  client: (dir) => `LOWER(c.name) ${dir}`,
+  amount: (dir) => `d.total_cents ${dir}`,
+  due: (dir) => `d.due_date IS NULL, d.due_date ${dir}`,
+  number: (dir) => `d.kind ${dir}, LENGTH(d.number) ${dir}, d.number ${dir}`,
+};
+
+// LIKE pattern for "contains q", with \ % _ taken literally.
+const likeContains = (q: string) => `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+
+export async function listDocuments(
+  cdb: CompanyDb,
+  company: CompanyRow,
+  query: Record<string, string | undefined>,
+  now: Date = new Date(),
+): Promise<Result<DocumentOut[]>> {
+  const where = ['d.company_id = ?1'];
+  const params: unknown[] = [companyToday(company, now)];
+  const add = (clause: (n: string) => string, value: unknown) => {
+    params.push(value);
+    where.push(clause(`?${params.length + 1}`));
+  };
+  const { kind, jobId, displayStatus, q, sort, dir } = query;
+  if (kind !== undefined) {
+    if (kind !== 'quote' && kind !== 'invoice') return fail(bad('kind'));
+    add((n) => `d.kind = ${n}`, kind);
+  }
+  if (jobId !== undefined) {
+    if (jobId === '' || jobId.length > MAX_ID) return fail(bad('jobId'));
+    add((n) => `d.job_id = ${n}`, jobId);
+  }
+  if (displayStatus !== undefined) {
+    if (!(DISPLAY_STATUSES as readonly string[]).includes(displayStatus)) return fail(bad('displayStatus'));
+    add((n) => `display_status = ${n}`, displayStatus);
+  }
+  if (q !== undefined) {
+    if (q.length > MAX_QUERY) return fail(bad('q'));
+    // Control characters are dropped so the field separator below can never be matched.
+    const text = q.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+    if (text) {
+      // Number, client name and notes joined by char(1): one LIKE, no OR, never matches across fields.
+      add((n) => `(d.number || char(1) || c.name || char(1) || COALESCE(d.notes, '')) LIKE ${n} ESCAPE '\\'`, likeContains(text));
+    }
+  }
+  if (dir !== undefined && dir !== 'asc' && dir !== 'desc') return fail(bad('dir'));
+  if (sort !== undefined && !(sort in SORTS)) return fail(bad('sort'));
+  const order = sort
+    ? `${SORTS[sort](dir ?? 'asc')}, d.kind, LENGTH(d.number), d.number, d.id`
+    : `d.issue_date ${dir ?? 'desc'}, d.created_at ${dir ?? 'desc'}, d.id`;
+  const rows = await cdb.all<DocumentRow>(`${SELECT_DOC} WHERE ${where.join(' AND ')} ORDER BY ${order}`, ...params);
+  return ok(rows.map(documentJson));
+}
+
+// ---- input ----
+
+interface LineIn {
+  description: string;
+  qtyHundredths: number;
+  unitCents: number;
+}
+
+interface Checked {
+  kind: DocKind;
+  clientId: string;
+  jobId: string | null;
+  issueDate: string;
+  dueDate: string | null;
+  notes: string | null;
+  lines: (LineIn & { lineCents: number })[];
+  taxProvince: Province;
+  taxLabel: string;
+  taxBp: number;
+  subtotalCents: number;
+  taxCents: number;
+  totalCents: number;
+}
+
+function checkLines(v: unknown): LineIn[] | Fail {
+  if (!Array.isArray(v) || v.length < 1 || v.length > MAX_LINES) return bad('lines');
+  const out: LineIn[] = [];
+  for (const l of v) {
+    if (typeof l !== 'object' || l === null || Array.isArray(l)) return bad('lines');
+    const { description, qtyHundredths, unitCents } = l as Record<string, unknown>;
+    const d = typeof description === 'string' ? description.trim() : '';
+    if (d === '' || d.length > MAX_DESCRIPTION) return bad('lines');
+    if (typeof qtyHundredths !== 'number' || !Number.isSafeInteger(qtyHundredths) || qtyHundredths <= 0) return bad('lines');
+    if (typeof unitCents !== 'number' || !Number.isSafeInteger(unitCents) || unitCents < 0) return bad('lines');
+    out.push({ description: d, qtyHundredths, unitCents });
+  }
+  return out;
+}
+
+// Tax applies when the company is registered and the document is dated on or after the
+// registration date. A registered company with no date on file (older data) is taxed throughout.
+function isTaxed(company: CompanyRow, issueDate: string): boolean {
+  if (company.gst_registered !== 1) return false;
+  return company.gst_registered_from === null || issueDate >= company.gst_registered_from;
+}
+
+// Validates a whole document body and works out province, tax and totals. `b` is the full set of
+// values (for PATCH, the stored values with the body laid over them).
+async function checkInput(cdb: CompanyDb, company: CompanyRow, b: Record<string, unknown>): Promise<Checked | Fail> {
+  const kind = b.kind;
+  if (kind !== 'quote' && kind !== 'invoice') return bad('kind');
+
+  if (typeof b.clientId !== 'string' || b.clientId === '' || b.clientId.length > MAX_ID) return bad('clientId');
+  const client = await cdb.first<{ type: string; country: string; province: Province | null }>(
+    `SELECT type, country, province FROM contacts WHERE company_id = ?1 AND id = ?2`,
+    b.clientId,
+  );
+  if (!client || client.type !== 'client') return bad('clientId');
+  if (client.country !== 'CA') return { status: 422, error: 'foreign_client_unsupported', field: 'clientId' };
+
+  let jobId: string | null = null;
+  let jobProvince: Province | null = null;
+  if (b.jobId !== undefined && b.jobId !== null && b.jobId !== '') {
+    if (typeof b.jobId !== 'string' || b.jobId.length > MAX_ID) return bad('jobId');
+    const job = await cdb.first<{ client_id: string | null; province: Province }>(
+      `SELECT client_id, province FROM jobs WHERE company_id = ?1 AND id = ?2`,
+      b.jobId,
+    );
+    if (!job || job.client_id !== b.clientId) return bad('jobId');
+    jobId = b.jobId;
+    jobProvince = job.province;
+  }
+
+  const issueDate = checkDate(b.issueDate, 'issueDate');
+  if (isFail(issueDate)) return issueDate;
+  let dueDate: string | null = null;
+  if (b.dueDate === undefined || b.dueDate === null) {
+    dueDate = kind === 'invoice' ? addDays(issueDate, DUE_DAYS) : null;
+  } else {
+    const d = checkDate(b.dueDate, 'dueDate');
+    if (isFail(d)) return d;
+    if (d < issueDate) return bad('dueDate', 'before_issue_date');
+    dueDate = d;
+  }
+
+  let notes: string | null = null;
+  if (b.notes !== undefined && b.notes !== null) {
+    if (typeof b.notes !== 'string') return bad('notes');
+    const t = b.notes.trim();
+    if (t.length > MAX_NOTES) return bad('notes');
+    notes = t === '' ? null : t;
+  }
+
+  const lines = checkLines(b.lines);
+  if (isFail(lines)) return lines;
+
+  const taxProvince = jobProvince ?? client.province ?? company.province;
+  let taxLabel = '';
+  let taxBp = 0;
+  if (isTaxed(company, issueDate)) {
+    try {
+      const rate = rateFor(taxProvince, issueDate);
+      taxLabel = rate.label;
+      taxBp = rate.bp;
+    } catch {
+      return bad('issueDate', 'no_rate');
+    }
+  }
+
+  try {
+    const totals = documentTotals(lines, taxBp);
+    if (!Number.isSafeInteger(totals.totalCents)) return bad('lines', 'too_large');
+    return {
+      kind, clientId: b.clientId, jobId, issueDate, dueDate, notes,
+      lines: lines.map((l) => ({ ...l, lineCents: lineCents(l.qtyHundredths, l.unitCents) })),
+      taxProvince, taxLabel, taxBp, ...totals,
+    };
+  } catch (e) {
+    if (e instanceof RangeError) return bad('lines', 'too_large');
+    throw e;
+  }
+}
+
+const asBody = (input: unknown): Record<string, unknown> | Fail =>
+  typeof input === 'object' && input !== null && !Array.isArray(input) ? (input as Record<string, unknown>) : bad('body');
+
+// ---- writes ----
+
+type Stmt = { sql: string; params: unknown[] };
+
+function lineStatements(documentId: string, lines: Checked['lines']): Stmt[] {
+  return lines.map((l, i) => ({
+    sql: `INSERT INTO document_lines (id, company_id, document_id, position, description, qty_hundredths, unit_cents, line_cents)
+     VALUES (?2, ?1, ?3, ?4, ?5, ?6, ?7, ?8)`,
+    params: [newId(), documentId, i + 1, l.description, l.qtyHundredths, l.unitCents, l.lineCents],
+  }));
+}
+
+// What the audit log keeps of a document.
+const auditView = (v: Checked & { number?: string; status?: string }) => ({
+  number: v.number, kind: v.kind, status: v.status, clientId: v.clientId, jobId: v.jobId, issueDate: v.issueDate,
+  dueDate: v.dueDate, notes: v.notes, taxProvince: v.taxProvince, taxLabel: v.taxLabel, taxBp: v.taxBp,
+  subtotalCents: v.subtotalCents, taxCents: v.taxCents, totalCents: v.totalCents,
+  lines: v.lines.map((l) => ({ description: l.description, qtyHundredths: l.qtyHundredths, unitCents: l.unitCents })),
+});
+
+export const formatNumber = (kind: DocKind, n: number) => `${kind === 'invoice' ? 'INV' : 'Q'}-${String(n).padStart(4, '0')}`;
+
+// 24 random bytes, base64url without padding (32 characters).
+export function newPublicToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+const isNumberClash = (e: unknown) =>
+  e instanceof Error && /UNIQUE constraint failed: documents\.company_id, documents\.kind, documents\.number/.test(e.message);
+
+// Inserts a new document. `extra` runs in the same batch, before the insert (a convert's quote
+// update). Takes a fresh number and retries when the number is already used.
+async function insertDocument(
+  cdb: CompanyDb,
+  v: Checked,
+  actor: Actor,
+  extra: (id: string) => Stmt[] = () => [],
+): Promise<Result<string>> {
+  const id = newId();
+  const token = newPublicToken();
+  const at = new Date().toISOString();
+  for (let attempt = 0; attempt < NUMBER_TRIES; attempt++) {
+    const number = formatNumber(v.kind, await cdb.nextNumber(v.kind));
+    try {
+      await cdb.batch([
+        ...extra(id),
+        {
+          sql: `INSERT INTO documents (id, company_id, client_id, job_id, kind, number, status, issue_date, due_date,
+             tax_province, tax_label, tax_bp, subtotal_cents, tax_cents, total_cents, public_token, notes, entered_by,
+             confirmed_at, created_at)
+           VALUES (?2, ?1, ?3, ?4, ?5, ?6, 'draft', ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)`,
+          params: [
+            id, v.clientId, v.jobId, v.kind, number, v.issueDate, v.dueDate, v.taxProvince, v.taxLabel, v.taxBp,
+            v.subtotalCents, v.taxCents, v.totalCents, token, v.notes, actor.actor, actor.actor === 'user' ? at : null, at,
+          ],
+        },
+        ...lineStatements(id, v.lines),
+        auditStatement({ ...actor, entity: 'document', entityId: id, action: 'create', after: auditView({ ...v, number, status: 'draft' }) }),
+      ]);
+      return ok(id);
+    } catch (e) {
+      if (isNumberClash(e)) continue;
+      if (isGuardError(e)) return conflict('invalid_status');
+      throw e;
+    }
+  }
+  return conflict('number_taken');
+}
+
+export async function createDocument(
+  cdb: CompanyDb,
+  company: CompanyRow,
+  input: unknown,
+  actor: Actor,
+  now: Date = new Date(),
+): Promise<Result<DocumentOut>> {
+  const b = asBody(input);
+  if (isFail(b)) return fail(b);
+  const v = await checkInput(cdb, company, b);
+  if (isFail(v)) return fail(v);
+  const res = await insertDocument(cdb, v, actor);
+  if (!res.ok) return res;
+  return getDocument(cdb, company, res.value, now);
+}
+
+// An invoice is editable only as a draft; a quote until it is accepted or declined.
+const EDITABLE: Record<DocKind, DocStatus[]> = { invoice: ['draft'], quote: ['draft', 'sent'] };
+const sqlList = (xs: string[]) => xs.map((x) => `'${x}'`).join(', ');
+
+export async function updateDocument(
+  cdb: CompanyDb,
+  company: CompanyRow,
+  id: string,
+  input: unknown,
+  actor: Actor,
+  now: Date = new Date(),
+): Promise<Result<DocumentOut>> {
+  const cur = await getRow(cdb, id, companyToday(company, now));
+  if (!cur) return notFound;
+  if (!EDITABLE[cur.kind].includes(cur.status)) return conflict('locked');
+  const b = asBody(input);
+  if (isFail(b)) return fail(b);
+  if ('kind' in b && b.kind !== cur.kind) return fail(bad('kind'));
+  const lines = 'lines' in b ? b.lines : (await getLines(cdb, id)).map(lineJson);
+  // A new issue date without a due date takes the default due date again.
+  const dueDate = 'dueDate' in b ? b.dueDate : 'issueDate' in b ? undefined : cur.due_date;
+  const merged = {
+    kind: cur.kind,
+    clientId: 'clientId' in b ? b.clientId : cur.client_id,
+    jobId: 'jobId' in b ? b.jobId : cur.job_id,
+    issueDate: 'issueDate' in b ? b.issueDate : cur.issue_date,
+    notes: 'notes' in b ? b.notes : cur.notes,
+    dueDate,
+    lines,
+  };
+  const v = await checkInput(cdb, company, merged);
+  if (isFail(v)) return fail(v);
+  const before = await getDocument(cdb, company, id, now);
+  try {
+    await cdb.batch([
+      {
+        // Guard: fails the batch if the document stopped being editable since it was read.
+        sql: `UPDATE documents SET status = CASE WHEN status IN (${sqlList(EDITABLE[cur.kind])}) THEN status ELSE NULL END,
+           client_id = ?3, job_id = ?4, issue_date = ?5, due_date = ?6, tax_province = ?7, tax_label = ?8, tax_bp = ?9,
+           subtotal_cents = ?10, tax_cents = ?11, total_cents = ?12, notes = ?13
+         WHERE company_id = ?1 AND id = ?2`,
+        params: [id, v.clientId, v.jobId, v.issueDate, v.dueDate, v.taxProvince, v.taxLabel, v.taxBp, v.subtotalCents, v.taxCents, v.totalCents, v.notes],
+      },
+      { sql: `DELETE FROM document_lines WHERE company_id = ?1 AND document_id = ?2`, params: [id] },
+      ...lineStatements(id, v.lines),
+      auditStatement({
+        ...actor, entity: 'document', entityId: id, action: 'update',
+        before: before.ok ? before.value : undefined, after: auditView({ ...v, number: cur.number, status: cur.status }),
+      }),
+    ]);
+  } catch (e) {
+    if (isGuardError(e)) return conflict('locked');
+    throw e;
+  }
+  return getDocument(cdb, company, id, now);
+}
+
+// Moves a status from one value to another, guarded so a concurrent change fails the batch.
+async function transition(
+  cdb: CompanyDb,
+  id: string,
+  from: DocStatus,
+  to: DocStatus,
+  actor: Actor,
+  action: 'send',
+): Promise<boolean> {
+  try {
+    await cdb.batch([
+      {
+        sql: `UPDATE documents SET status = CASE WHEN status = ?3 THEN ?4 ELSE NULL END WHERE company_id = ?1 AND id = ?2`,
+        params: [id, from, to],
+      },
+      auditStatement({ ...actor, entity: 'document', entityId: id, action, before: { status: from }, after: { status: to } }),
+    ]);
+    return true;
+  } catch (e) {
+    if (isGuardError(e)) return false;
+    throw e;
+  }
+}
+
+export async function sendDocument(
+  cdb: CompanyDb,
+  company: CompanyRow,
+  id: string,
+  actor: Actor,
+  now: Date = new Date(),
+): Promise<Result<DocumentOut>> {
+  const cur = await getRow(cdb, id, companyToday(company, now));
+  if (!cur) return notFound;
+  if (cur.status !== 'draft' || !(await transition(cdb, id, 'draft', 'sent', actor, 'send'))) return conflict('invalid_status');
+  return getDocument(cdb, company, id, now);
+}
+
+// A quote becomes a new draft invoice, dated today, with the same client, job, notes and lines;
+// the quote becomes accepted. Tax is worked out again for the invoice's own date.
+export async function convertQuote(
+  cdb: CompanyDb,
+  company: CompanyRow,
+  id: string,
+  actor: Actor,
+  now: Date = new Date(),
+): Promise<Result<DocumentOut>> {
+  const cur = await getRow(cdb, id, companyToday(company, now));
+  if (!cur) return notFound;
+  if (cur.kind !== 'quote') return fail(bad('kind', 'not_a_quote'));
+  if (cur.status !== 'draft' && cur.status !== 'sent') return conflict('invalid_status');
+  const lines = (await getLines(cdb, id)).map(lineJson);
+  const v = await checkInput(cdb, company, {
+    kind: 'invoice', clientId: cur.client_id, jobId: cur.job_id, issueDate: companyToday(company, now), notes: cur.notes, lines,
+  });
+  if (isFail(v)) return fail(v);
+  const res = await insertDocument(cdb, v, actor, (invoiceId) => [
+    {
+      sql: `UPDATE documents SET status = CASE WHEN status IN ('draft', 'sent') THEN 'accepted' ELSE NULL END
+       WHERE company_id = ?1 AND id = ?2`,
+      params: [id],
+    },
+    auditStatement({
+      ...actor, entity: 'document', entityId: id, action: 'convert', before: { status: cur.status }, after: { status: 'accepted', invoiceId },
+    }),
+  ]);
+  if (!res.ok) return res;
+  return getDocument(cdb, company, res.value, now);
+}
+
+// Void is for invoices only, and only with no (non-removed) payments.
+export async function voidInvoice(
+  cdb: CompanyDb,
+  company: CompanyRow,
+  id: string,
+  actor: Actor,
+  now: Date = new Date(),
+): Promise<Result<DocumentOut>> {
+  const cur = await getRow(cdb, id, companyToday(company, now));
+  if (!cur) return notFound;
+  if (cur.kind !== 'invoice') return fail(bad('kind', 'not_an_invoice'));
+  if (cur.status === 'void') return conflict('invalid_status');
+  if (cur.paid_cents > 0 || cur.status === 'partial' || cur.status === 'paid') return conflict('has_payments');
+  try {
+    await cdb.batch([
+      {
+        sql: `UPDATE documents SET status = CASE
+             WHEN status IN ('draft', 'sent') AND (SELECT COUNT(*) FROM payments
+               WHERE company_id = ?1 AND document_id = ?2 AND removed_at IS NULL) = 0 THEN 'void'
+             ELSE NULL END
+         WHERE company_id = ?1 AND id = ?2`,
+        params: [id],
+      },
+      auditStatement({ ...actor, entity: 'document', entityId: id, action: 'void', before: { status: cur.status }, after: { status: 'void' } }),
+    ]);
+  } catch (e) {
+    if (isGuardError(e)) return conflict('has_payments');
+    throw e;
+  }
+  return getDocument(cdb, company, id, now);
+}
+
+// ---- the public view (page and PDF) ----
+
+export interface DocumentView {
+  company: {
+    name: string;
+    gstNumber: string | null;
+    addressLine1: string | null;
+    addressLine2: string | null;
+    city: string | null;
+    province: string;
+    postalCode: string | null;
+    phone: string | null;
+    email: string | null;
+    paymentNote: string | null;
+    hasLogo: boolean;
+  };
+  client: {
+    name: string;
+    addressLine1: string | null;
+    addressLine2: string | null;
+    city: string | null;
+    province: string | null;
+    postalCode: string | null;
+  };
+  kind: DocKind;
+  number: string;
+  status: DocStatus;
+  displayStatus: DisplayStatus;
+  issueDate: string;
+  dueDate: string | null;
+  taxLabel: string;
+  taxBp: number;
+  subtotalCents: number;
+  taxCents: number;
+  totalCents: number;
+  paidCents: number;
+  balanceCents: number;
+  notes: string | null;
+  lines: LineOut[];
+  // Filled by the caller for the PDF only (PNG or JPEG bytes).
+  logo?: { bytes: Uint8Array; type: 'image/png' | 'image/jpeg' } | null;
+}
+
+export async function documentView(
+  cdb: CompanyDb,
+  company: CompanyRow,
+  id: string,
+  now: Date = new Date(),
+): Promise<DocumentView | null> {
+  const res = await getDocument(cdb, company, id, now);
+  if (!res.ok) return null;
+  const d = res.value;
+  const client = await cdb.first<{
+    name: string; address_line1: string | null; address_line2: string | null; city: string | null;
+    province: string | null; postal_code: string | null;
+  }>(`SELECT name, address_line1, address_line2, city, province, postal_code FROM contacts WHERE company_id = ?1 AND id = ?2`, d.clientId);
+  return {
+    company: {
+      name: company.name,
+      gstNumber: company.gst_registered === 1 ? company.gst_number : null,
+      addressLine1: company.address_line1,
+      addressLine2: company.address_line2,
+      city: company.city,
+      province: company.province,
+      postalCode: company.postal_code,
+      phone: company.phone,
+      email: company.email,
+      paymentNote: company.payment_note,
+      hasLogo: company.logo_key !== null,
+    },
+    client: {
+      name: client?.name ?? d.clientName,
+      addressLine1: client?.address_line1 ?? null,
+      addressLine2: client?.address_line2 ?? null,
+      city: client?.city ?? null,
+      province: client?.province ?? null,
+      postalCode: client?.postal_code ?? null,
+    },
+    kind: d.kind,
+    number: d.number,
+    status: d.status,
+    displayStatus: d.displayStatus,
+    issueDate: d.issueDate,
+    dueDate: d.dueDate,
+    taxLabel: d.taxLabel,
+    taxBp: d.taxBp,
+    subtotalCents: d.subtotalCents,
+    taxCents: d.taxCents,
+    totalCents: d.totalCents,
+    paidCents: d.paidCents,
+    balanceCents: d.balanceCents,
+    notes: d.notes,
+    lines: d.lines ?? [],
+  };
+}

@@ -82,3 +82,16 @@ export async function removeLogo(env: Env, companyId: string, userId: string): P
   });
   return true;
 }
+
+// The company's logo for the PDF, when it is a PNG or JPEG (the PDF cannot embed WebP).
+export async function loadLogo(
+  env: Env,
+  company: { logo_key: string | null },
+): Promise<{ bytes: Uint8Array; type: 'image/png' | 'image/jpeg' } | null> {
+  if (!company.logo_key) return null;
+  const obj = await env.RECEIPTS.get(company.logo_key);
+  if (!obj) return null;
+  const bytes = new Uint8Array(await obj.arrayBuffer());
+  const type = sniffImage(bytes);
+  return type === 'image/png' || type === 'image/jpeg' ? { bytes, type } : null;
+}
