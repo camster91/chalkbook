@@ -98,13 +98,19 @@ export async function verifyLink(db: D1Database, token: string): Promise<string 
     .bind(hash, nowIso)
     .first<{ email: string }>();
   if (!used) return null;
+  return findOrCreateUser(db, used.email);
+}
+
+// Returns the user id for this (already normalized) email, creating the user on first sign-in.
+// The first user ever created is the admin. Shared by the email link and Google sign-in.
+export async function findOrCreateUser(db: D1Database, email: string): Promise<string | null> {
   await db
     .prepare(
       `INSERT OR IGNORE INTO users (id, email, is_admin, created_at)
        SELECT ?1, ?2, CASE WHEN EXISTS (SELECT 1 FROM users) THEN 0 ELSE 1 END, ?3`,
     )
-    .bind(newId(), used.email, nowIso)
+    .bind(newId(), email, new Date().toISOString())
     .run();
-  const user = await db.prepare(`SELECT id FROM users WHERE email = ?1`).bind(used.email).first<{ id: string }>();
+  const user = await db.prepare(`SELECT id FROM users WHERE email = ?1`).bind(email).first<{ id: string }>();
   return user?.id ?? null;
 }

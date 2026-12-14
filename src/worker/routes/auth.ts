@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { Env } from '../env';
 import { APP_NAME } from '../../shared/brand';
+import { googleRoutes } from '../auth/google';
 import { turnstileKeys, turnstilePasses } from '../auth/turnstile';
 import { getSetting } from '../settings';
 import { isLinkValid, normalizeEmail, requestLink, verifyLink } from '../auth/magic';
@@ -15,6 +16,8 @@ import {
 
 // Public: no session needed.
 export const authRoutes = new Hono<{ Bindings: Env }>();
+
+authRoutes.route('/google', googleRoutes);
 
 authRoutes.post('/link', async (c) => {
   const body = (await c.req.json().catch(() => null)) as { email?: unknown; turnstileToken?: unknown } | null;
