@@ -4,7 +4,7 @@ import type { CompanyRow } from '../company';
 import { newId, type CompanyDb } from '../tenant';
 import {
   checkAmount, checkDate, checkMethod, getBalance, getPaymentRow, insertPayment, isGuardError, paymentJson,
-  paymentProblem, statusStatement, type PaymentOut,
+  paymentProblem, statusStatement, type PaymentOut, type PaymentRow,
 } from './ledger';
 import { conflict, fail, notFound, ok, type Actor, type Result } from './types';
 
@@ -112,4 +112,32 @@ export async function restorePayment(
     return (await check()) ?? conflict('not_removed');
   }
   return ok(paymentJson((await getPaymentRow(cdb, id))!));
+}
+
+// GET /api/payments?limit=1..50 (default 10): the latest non-removed payments, newest paid date
+// first, with the invoice number and client name. The Overview's recent activity uses it.
+export interface RecentPayment extends PaymentOut {
+  documentNumber: string;
+  clientName: string;
+}
+
+export async function listRecentPayments(
+  cdb: CompanyDb,
+  _company: CompanyRow,
+  query: Record<string, string | undefined>,
+): Promise<Result<RecentPayment[]>> {
+  const raw = query.limit ?? '10';
+  if (!/^\d{1,2}$/.test(raw) || Number(raw) < 1 || Number(raw) > 50) return fail(bad('limit'));
+  const rows = await cdb.all<PaymentRow & { number: string; client_name: string }>(
+    `SELECT p.id, p.document_id, p.amount_cents, p.paid_date, p.method, p.entered_by, p.confirmed_at, p.removed_at,
+       (SELECT COUNT(*) FROM deposits dp WHERE dp.company_id = ?1 AND dp.applied_payment_id = p.id) AS from_deposit,
+       d.number, c.name AS client_name
+     FROM payments p
+     JOIN documents d ON d.id = p.document_id AND d.company_id = ?1
+     JOIN contacts c ON c.id = d.client_id AND c.company_id = ?1
+     WHERE p.company_id = ?1 AND p.removed_at IS NULL
+     ORDER BY p.paid_date DESC, p.rowid DESC LIMIT ?2`,
+    Number(raw),
+  );
+  return ok(rows.map((r) => ({ ...paymentJson(r), documentNumber: r.number, clientName: r.client_name })));
 }

@@ -22,8 +22,11 @@ function originExempt(path: string): boolean {
 
 // The one definition of the HTML security headers. src/web/public/_headers (served with the
 // static assets) must carry the same values; tests/security.test.ts checks that they match.
+// The only outside origin is Cloudflare Turnstile (script and its frame) for the sign-in check.
+export const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
 export const CSP =
-  "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'";
+  `default-src 'self'; script-src 'self' ${TURNSTILE_ORIGIN}; frame-src 'self' ${TURNSTILE_ORIGIN}; ` +
+  "img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'";
 export const HTML_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'Content-Security-Policy': CSP,
   'X-Content-Type-Options': 'nosniff',

@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { app } from '../src/worker/index';
-import { HTML_SECURITY_HEADERS, ORIGIN_EXEMPT_PATHS } from '../src/worker/security';
+import { CSP, HTML_SECURITY_HEADERS, ORIGIN_EXEMPT_PATHS } from '../src/worker/security';
 import wranglerConfig from '../wrangler.jsonc?raw';
 import headersFile from '../src/web/public/_headers?raw';
 import { api, get, post, resetAuthState, signUp } from './helpers';
@@ -76,10 +76,22 @@ describe('HTML security headers', () => {
     const bad = await api('/api/auth/verify?token=nope');
     expect(bad.headers.get('content-type')).toContain('text/html');
     expect(bad.headers.get('content-security-policy')).toBe(
-      "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+      "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src 'self' https://challenges.cloudflare.com; " +
+        "img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
     );
     expect(bad.headers.get('x-content-type-options')).toBe('nosniff');
     expect(bad.headers.get('referrer-policy')).toBe('no-referrer');
+  });
+
+  it('the only outside origin is Cloudflare Turnstile, in script-src and frame-src', () => {
+    const directives = Object.fromEntries(CSP.split(';').map((d) => d.trim().split(/\s+/)).map(([k, ...v]) => [k, v]));
+    expect(directives['script-src']).toEqual(["'self'", 'https://challenges.cloudflare.com']);
+    expect(directives['frame-src']).toEqual(["'self'", 'https://challenges.cloudflare.com']);
+    expect(directives['default-src']).toEqual(["'self'"]);
+    expect(directives['frame-ancestors']).toEqual(["'none'"]);
+    expect(directives['connect-src']).toBeUndefined();
+    const outside = CSP.match(/https?:\/\/[^\s;]+/g) ?? [];
+    expect([...new Set(outside)]).toEqual(['https://challenges.cloudflare.com']);
   });
 
   it('JSON responses do not get a CSP', async () => {

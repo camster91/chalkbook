@@ -283,3 +283,35 @@ describe('write guards', () => {
     expect(row!.status).toBe('paid');
   });
 });
+
+describe('GET /api/payments (latest payments, for the Overview)', () => {
+  it('lists non-removed payments of this company only, newest paid date first, with the invoice and client', async () => {
+    const { cookie, client, doc } = await setup();
+    await pay(cookie, doc.id, 1000, { paidDate: '2026-06-01' });
+    const late = await pay(cookie, doc.id, 2000, { paidDate: '2026-06-20' });
+    const gone = await pay(cookie, doc.id, 500, { paidDate: '2026-06-25' });
+    await api(`/api/payments/${gone.body.id}`, del(cookie));
+    const other = await setup();
+    await pay(other.cookie, other.doc.id, 700, { paidDate: '2026-06-30' });
+
+    const res = await api('/api/payments?limit=5', get(cookie));
+    expect(res.status).toBe(200);
+    const rows = (await res.json()) as Json[];
+    expect(rows.map((r) => [r.paidDate, r.amountCents])).toEqual([['2026-06-20', 2000], ['2026-06-01', 1000]]);
+    expect(rows[0]).toMatchObject({
+      id: late.body.id, documentId: doc.id, documentNumber: doc.number, clientName: client.name, method: 'etransfer', enteredBy: 'user',
+    });
+  });
+
+  it('takes a limit of 1 to 50 (default 10) and refuses anything else', async () => {
+    const { cookie, doc } = await setup();
+    for (const d of ['2026-06-01', '2026-06-02', '2026-06-03']) await pay(cookie, doc.id, 100, { paidDate: d });
+    expect(((await j(await api('/api/payments?limit=2', get(cookie)))) as unknown as Json[]).length).toBe(2);
+    expect(((await j(await api('/api/payments', get(cookie)))) as unknown as Json[]).length).toBe(3);
+    for (const bad of ['0', '51', 'x', '1.5']) {
+      const res = await api(`/api/payments?limit=${bad}`, get(cookie));
+      expect(res.status, bad).toBe(422);
+      expect(await res.json()).toEqual({ error: 'invalid_input', field: 'limit' });
+    }
+  });
+});
