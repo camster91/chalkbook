@@ -191,6 +191,38 @@ describe('receipt purge', () => {
   });
 });
 
+describe('receipt purge and a restore at the same time', () => {
+  it('an expense restored after it was selected keeps its receipt, gets no audit row and is not counted', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const now = new Date('2026-12-14T08:00:00Z');
+    const a = await signUp();
+    const ids: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const ex = await j(await api('/api/expenses', post({ expenseDate: '2026-06-01', category: 'materials', totalCents: 100 }, a.cookie)));
+      await api(`/api/expenses/${ex.id}/receipt`, { method: 'PUT', headers: { cookie: a.cookie }, body: PNG });
+      await api(`/api/expenses/${ex.id}`, del(a.cookie));
+      await env.DB.prepare(`UPDATE expenses SET removed_at = ?2 WHERE id = ?1`).bind(ex.id, new Date(now.getTime() - 31 * 86_400_000).toISOString()).run();
+      ids.push(ex.id);
+    }
+    const [restored, purged] = ids;
+    const count = await purgeRemovedReceipts(env, now, {
+      afterSelect: async (_companyId, selected) => {
+        expect([...selected].sort()).toEqual([...ids].sort());
+        expect((await api(`/api/expenses/${restored}/restore`, post({}, a.cookie))).status).toBe(200);
+      },
+    });
+    expect(count).toBe(1);
+    expect(log).toHaveBeenCalledWith('receipts purged', 1);
+    const row = await env.DB.prepare(`SELECT receipt_key, receipt_bytes, removed_at FROM expenses WHERE id = ?1`).bind(restored).first();
+    expect(row).toEqual({ receipt_key: `receipts/${a.companyId}/${restored}`, receipt_bytes: PNG.length, removed_at: null });
+    expect(await env.RECEIPTS.head(`receipts/${a.companyId}/${restored}`)).not.toBeNull();
+    const sys = await env.DB.prepare(`SELECT COUNT(*) AS n FROM audit_log WHERE entity_id = ?1 AND actor = 'system'`).bind(restored).first('n');
+    expect(sys).toBe(0);
+    expect(await env.RECEIPTS.head(`receipts/${a.companyId}/${purged}`)).toBeNull();
+    expect(await env.DB.prepare(`SELECT receipt_key FROM expenses WHERE id = ?1`).bind(purged).first('receipt_key')).toBeNull();
+  });
+});
+
 describe('scheduled handler', () => {
   it('runs the purge on its cron and the backup on its cron', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
