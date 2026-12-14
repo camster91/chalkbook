@@ -30,6 +30,15 @@
 - Quebec companies cannot sign up (`province: 'QC'` at company setup is 422 `quebec_unsupported`). Jobs and clients located in Quebec are still allowed and get GST only.
 - A client outside Canada cannot be invoiced yet: creating a document for a contact whose `country` is not `'CA'` is 422 `foreign_client_unsupported`.
 - Never store a social insurance number. Contacts have `business_number` only.
+- **Plan-review additions (binding).** Migration numbering after Task 2: `0003_company_details.sql` (Task 3), `0004_due_date.sql` (Task 6), `0005_notifications_seen.sql` (Task 8).
+- **GST registration date.** `companies.gst_registered_from` (date). A document is taxed only when the company is registered AND `issue_date >= gst_registered_from`. Tax paid on an expense counts as claimable only when `expense_date >= gst_registered_from`. Turning registration on requires the date.
+- **Books start date.** `companies.books_start` (date, default the sign-up date). Any report whose period begins before it returns `beforeBooksStart: true` and the UI shows: "This period starts before your books began in Sprig, so totals may be incomplete." (use `APP_NAME`).
+- **Remove, never erase.** Payments, expenses, trips and deposits have `removed_at`. Their DELETE routes set it and audit it; every list and total excludes removed rows; `POST /api/<resource>/:id/restore` clears it. A removed expense's receipt stays in R2 until a daily cron erases receipts removed more than 30 days ago. Rows are erased only by account deletion.
+- **Contact details.** Companies have `address_line1`, `address_line2`, `city`, `postal_code`, `phone`, `email`, `payment_note`; contacts have the four address fields. The public document page and PDF show the company's details and payment note and the client's address.
+- **Time zone.** `companies.time_zone` (IANA name), defaulted from the province (NL America/St_Johns; NS, NB, PE America/Halifax; ON, QC America/Toronto; MB America/Winnipeg; SK America/Regina; AB, NT America/Edmonton; BC, YT America/Vancouver; NU America/Iqaluit). "Today" for overdue status, defaults and periods is computed in it.
+- **Request safety.** Every non-GET `/api/*` request must carry an `Origin` equal to the request's own origin, else 403 `bad_origin` (the MCP endpoint and its OAuth token routes are exempt and rely on bearer tokens). Every HTML response sends `Content-Security-Policy: default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. Every server-rendered page escapes all user text.
+- **Abuse limits.** Per company: 300 write requests per hour (429 `slow_down`) and 1 GB of receipt storage (413 `storage_full`). The sign-in form uses Cloudflare Turnstile when `turnstile_site_key` and `turnstile_secret` are set on the admin page, and skips it when they are not.
+- **Not in phase 1 (decided):** clients outside Canada, US-dollar invoices, a second login per company, repeat invoices. The bookkeeper pack is plain CSV with a README of its columns; it is not a QuickBooks or Xero import file.
 - Create the D1 database and the R2 bucket with the eastern North America location hint (`enam`). Never state or imply that data is hosted in Canada.
 - **Rulebook:** https://claude.ai/artifact/Jwrf8gBjFdE4Hgv8udGaXM ("Chalkbook Canada rulebook"). Its "Phase 1 must-haves" list is binding on this plan.
 - API keys and settings (Google client ID and secret, email "from" address) are entered on the in-app admin page and stored in the `settings` table. Never as Cloudflare secrets.
@@ -198,6 +207,16 @@ it('first user is admin, second is not', async () => { /* check /api/me isAdmin 
 
 ### Task 3: Admin page settings and Google sign-in
 
+**Plan-review additions:**
+- `migrations/0003_company_details.sql`: add to `companies` `gst_registered_from`, `books_start`, `time_zone`, `address_line1`, `address_line2`, `city`, `postal_code`, `phone`, `email`, `payment_note`, `next_invoice_number INTEGER DEFAULT 1`, `next_quote_number INTEGER DEFAULT 1`; add to `contacts` the four address fields; add `removed_at` to `payments`, `expenses`, `trips`, `deposits`. Backfill `books_start` and `time_zone` for existing rows.
+- `POST`/`PATCH /api/company` accept the new fields. `gstRegistered: true` without `gstRegisteredFrom` is 422. `time_zone` defaults from the province map in Global Constraints. `nextInvoiceNumber` can only be raised, never lowered below the highest used number plus one (422).
+- Logo: `PUT /api/company/logo` (JPEG, PNG or WebP, 1 MB or less, checked by magic bytes not only the header), `GET /api/company/logo`, `DELETE /api/company/logo`.
+- Middleware in `src/worker/security.ts`: the Origin check and the HTML security headers from Global Constraints, mounted for all routes.
+- Admin settings also accept `turnstile_site_key`, `turnstile_secret`, `support_email`, `privacy_contact_email`. `POST /api/auth/link` verifies the Turnstile token when both keys are set (mock the verify call in tests).
+- `GET /api/admin/usage` (admin only): company count, and per company its name, created date, record counts and receipt bytes.
+- Tests: POST without Origin or with a foreign Origin is 403 `bad_origin`; same-origin passes; an HTML response carries the three headers; registering without a date is 422; lowering the next invoice number is 422; a logo with a PNG header but text content is 415; link request without a Turnstile token is 403 when keys are set and passes when they are not.
+
+
 **Files:**
 - Create: `src/worker/routes/admin.ts`, `src/worker/auth/google.ts`
 - Test: `tests/admin.test.ts`
@@ -293,6 +312,9 @@ expect(kmRate(2030, 'ON').rateYear).toBe(2026);
 
 ### Task 5: Contacts and jobs
 
+**Plan-review additions:** Contacts accept and return the address fields. `POST /api/contacts/import` takes CSV text (header row with any of `name,email,phone,address_line1,address_line2,city,province,postal_code,type`; up to 500 rows; `name` required) and returns `{ created, skipped: [{ row, reason }] }`; a row whose name already exists (case-insensitive) is skipped; cells starting with `=`, `+`, `-` or `@` are stored as text unchanged. Tests: 3-row file with one duplicate and one missing name gives created 1, skipped 2 with reasons; row 501 is rejected with 422 for the whole file.
+
+
 **Rulebook additions:** Contact body also takes `country` (ISO 3166 alpha-2, default `'CA'`) and `businessNumber`. Any field named or shaped like a social insurance number is not accepted: a `businessNumber` that is exactly 9 digits with no program suffix is stored, but a body containing `sin` is 422 `sin_not_accepted`. All writes call `audit()`. Add tests: `sin` in the body is 422; update writes an audit row whose `before_json` holds the old name.
 
 
@@ -317,6 +339,13 @@ expect(kmRate(2030, 'ON').rateYear).toBe(2026);
 ---
 
 ### Task 6: Quotes, invoices, payments, client link, PDF
+
+**Plan-review additions:**
+- Tax needs the registration date: a document dated before `gst_registered_from` has `tax_bp = 0` even for a registered company (test both sides of the date).
+- Numbers come from `next_invoice_number` / `next_quote_number`, incremented in the same statement that reads them; on a UNIQUE clash retry up to 5 times (test: two creates fired together get different numbers).
+- The public page and PDF show the company's address, phone, email, payment note and logo, and the client's address. Test the public page with a client name, line description and notes of `<script>alert(1)</script>` and `"><img src=x onerror=alert(1)>`: the response must contain the escaped text and no executable tag.
+- Payments and deposits are removed with `removed_at` and can be restored; a removed payment no longer counts toward the invoice's paid total and the status is recomputed (test).
+
 
 **Design additions:** New migration `migrations/0002_due_date.sql` adds `documents.due_date TEXT` (nullable). Document body takes `dueDate?`; for an invoice it defaults to `issueDate` plus 30 days; it must not be earlier than `issueDate` (422). Every document response includes `dueDate` and `displayStatus` per Global Constraints. `GET /api/documents` accepts `displayStatus=`, `q=` (matches number, client name, notes) and `sort=client|amount|due|number` with `dir=asc|desc`. The public page and PDF show the due date. Tests: default due date; `displayStatus` is `Overdue` the day after `dueDate` and `Pending` on it; `Paid` overrides overdue; filter and sort return the expected order.
 
@@ -394,6 +423,9 @@ it('rejects zero and negative amounts', async () => { /* 422 */ });
 
 ### Task 7: Receipts and trips
 
+**Plan-review additions:** Expenses and trips use `removed_at` with restore. Tax paid on an expense dated before `gst_registered_from` gives `itcCents: 0` (test). Receipt uploads count toward the 1 GB company limit (413 `storage_full`; test with a lowered limit injected). Check image type by magic bytes.
+
+
 **Rulebook additions:** A new expense whose `seller_name` (case-insensitive, trimmed), `expense_date` and `total_cents` all match an existing expense of the same company gets `flags` including `'possible_duplicate'`. Services take `confirmDuplicate?: boolean`; with actor `'ai'` and no `confirmDuplicate`, the create is refused with error `possible_duplicate` naming the existing expense id. With actor `'user'` it is created and flagged. Tests for both actors. All writes call `audit()`.
 
 
@@ -418,6 +450,9 @@ it('rejects zero and negative amounts', async () => { /* 422 */ });
 ---
 
 ### Task 8: Home numbers, HST summary, subcontractor totals
+
+**Plan-review additions:** `GET /api/reports/hst/periods` returns the company's filing periods (from `hst_filing` and `year_end_month`) from `books_start` to today, newest first, each `{ from, to, dueDate }` with `dueDate` one month after `to` for monthly and quarterly filers and three months after for annual. `hstSummary` gains `beforeBooksStart: boolean`. All "today" values use the company time zone (test: a company in America/Vancouver at 01:00 UTC still sees yesterday's date). Removed rows are excluded from every figure (test).
+
 
 **Design additions (the mock's Overview, search and bell):**
 - `GET /api/overview?range=1|3|6` (months, default 1; the current calendar month counts as month 1) returns `{ owedToYouCents, overdueCents, depositsHeldCents, income: { cents, prevCents }, expenses: { cents, prevCents }, hstSetAsideCents, unconfirmedCount, smallSupplier? }`. Income is payments by `paid_date`; expenses are expenses by `expense_date`; `prevCents` is the same-length period immediately before. This replaces `GET /api/home` (do not build both).
@@ -483,6 +518,9 @@ export function subTotals(cdb: CompanyDb, year: number):
 
 ### Task 9: Accountant pack, full download, delete account
 
+**Plan-review additions:** `README.txt` in the pack lists every file and column in plain words. A second cron (`0 8 * * *`) erases R2 receipts of expenses removed more than 30 days ago and logs the count. The per-company write limit (300 per hour, 429 `slow_down`) is enforced in one middleware using the `rate_limits` table (test with a lowered limit injected).
+
+
 **Rulebook additions:**
 - `GET /api/history?entity=&id=` returns the audit rows for one record, newest first. The full download includes `audit_log.csv` and `deposits.csv`; the accountant pack includes `deposits.csv`.
 - Monthly backup. A cron trigger (`0 13 1 * *`) runs `sendMonthlyBackups(env)` in `src/worker/backup.ts`: for each company, build the full download; if it is 5 MB or less attach it to an email to the company's user, otherwise email a download link that needs sign-in. The email body is exactly: "Here is this month's copy of your Chalkbook records. CRA requires business records to be kept in Canada, so save this file on a computer or drive you keep in Canada." Write a `backup_log` row either way. One company's failure must not stop the others. Tests: two companies get one email each with only their own data; a mocked send failure for the first still sends the second and logs `ok = 0`; the body text matches exactly.
@@ -510,6 +548,9 @@ export function subTotals(cdb: CompanyDb, year: number):
 ---
 
 ### Task 10: MCP server for Claude and ChatGPT
+
+**Plan-review additions:** The server declares `instructions` (one string in `src/worker/mcp/instructions.ts`, using `APP_NAME`) that tell a connected AI, in plain sentences: money goes in and out as dollar strings; never calculate or supply tax, totals or rates — the app does; ask the user for the seller's GST/HST number on receipts of $100 or more; check `possible_duplicate` before confirming one; entries you add stay marked until the user confirms them in the app; you cannot void, remove, confirm or delete — tell the user to do that in the app; clients outside Canada, the Quick Method and sales with no GST/HST are not supported yet; never ask for or store a social insurance number; for personal tax questions (such as salary or dividends) explain the trade-offs and tell the user to ask an accountant. Every tool has a title and `readOnlyHint` (true for list/get/search tools). Add tools `import_contacts` and `get_hst_periods`. Tests: the instructions string contains each of the rules above by a key phrase; every list/get/search tool is marked read-only and no write tool is.
+
 
 **Design additions:** Add tools `get_overview`, `get_cashflow` and `search` (same shapes as the API, money as dollar strings). Replace `get_home` with `get_overview`.
 
@@ -622,6 +663,9 @@ it('rejects text/plain with 415 and a 3 MB image with 413', async () => {});
 ---
 
 ### Task 13: Install to home screen, legal pages, tax recheck, deploy
+
+**Plan-review additions:** Turn on Workers observability (logs) in `wrangler.jsonc`. `sendEmail` failures are logged and stored in `settings.last_email_error` with a timestamp, shown on the admin page. The support address (`support_email`) appears on the sign-in page, Settings and the privacy page. Before deploy, confirm from Cloudflare's current docs that the email binding can send to any recipient from the app's domain and what it costs; if it cannot, stop and report rather than deploying a sign-in that cannot email.
+
 
 **Rulebook additions:** The privacy page must also state: the privacy contact (from `getSetting('privacy_contact_email')`, set on the admin page), that records may be stored and processed in the United States by Cloudflare, that connected AI apps receive data under the user's own account with that AI company, and that Chalkbook never stores social insurance numbers. Create `docs/breach-plan.md` (who decides, the "real risk of significant harm" test, report to the Privacy Commissioner, notify affected people, record every breach) and an empty `docs/breach-log.md` with columns date, what happened, data involved, risk assessment, actions, reported (keep entries 24 months or longer). Terms and privacy wording are drafts marked "to be reviewed by a lawyer". Grep the built app and docs for the banned words in Global Constraints and fix any hit.
 
