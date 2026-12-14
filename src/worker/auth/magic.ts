@@ -1,0 +1,90 @@
+import { APP_NAME } from '../../shared/brand';
+import type { Env } from '../env';
+import { sendEmail } from '../email';
+import { newId } from '../tenant';
+import { randomHex, sha256Hex } from './session';
+
+const TOKEN_MINUTES = 15;
+const HOUR_MS = 3_600_000;
+const EMAIL_LIMIT = 5;
+const IP_LIMIT = 20;
+
+export function normalizeEmail(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const e = v.trim().toLowerCase();
+  return e.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? e : null;
+}
+
+// Per-email: count tokens issued in the last hour. A token lives 15 minutes, so those are the
+// rows whose expires_at is later than now - 45 minutes. Per-IP: fixed one-hour window counter.
+// Returns false when the request is over a limit.
+async function withinLimits(db: D1Database, email: string, ip: string, now: number): Promise<boolean> {
+  const since = new Date(now - HOUR_MS + TOKEN_MINUTES * 60_000).toISOString();
+  const row = await db
+    .prepare(`SELECT COUNT(*) AS n FROM login_tokens WHERE email = ?1 AND expires_at > ?2`)
+    .bind(email, since)
+    .first<{ n: number }>();
+  if ((row?.n ?? 0) >= EMAIL_LIMIT) return false;
+
+  const windowStart = new Date(Math.floor(now / HOUR_MS) * HOUR_MS).toISOString();
+  const key = `link-ip:${ip}`;
+  const hit = await db
+    .prepare(
+      `INSERT INTO rate_limits (key, window_start, count) VALUES (?1, ?2, 1)
+       ON CONFLICT (key, window_start) DO UPDATE SET count = count + 1
+       RETURNING count`,
+    )
+    .bind(key, windowStart)
+    .first<{ count: number }>();
+  return (hit?.count ?? 1) <= IP_LIMIT;
+}
+
+export type LinkResult = 'sent' | 'limited';
+
+export async function requestLink(env: Env, email: string, ip: string, origin: string): Promise<LinkResult> {
+  const now = Date.now();
+  if (!(await withinLimits(env.DB, email, ip, now))) return 'limited';
+  const token = randomHex(32);
+  const expires = new Date(now + TOKEN_MINUTES * 60_000).toISOString();
+  await env.DB.prepare(`INSERT INTO login_tokens (token_hash, email, expires_at) VALUES (?1, ?2, ?3)`)
+    .bind(await sha256Hex(token), email, expires)
+    .run();
+  const link = `${origin}/api/auth/verify?token=${token}`;
+  try {
+    await sendEmail(env, {
+      to: email,
+      subject: `Your ${APP_NAME} sign-in link`,
+      text:
+        `Use this link to sign in to ${APP_NAME}. It works once and expires in ${TOKEN_MINUTES} minutes.\n\n` +
+        `${link}\n\nIf you did not ask for this, you can ignore this email.`,
+    });
+  } catch (err) {
+    // Same answer as success, so a failure cannot be used to probe addresses.
+    console.error('sign-in email failed', err);
+  }
+  return 'sent';
+}
+
+// Consumes the token (single use, not expired) and returns the user id, creating the user on
+// first sign-in. The first user ever created is the admin. Returns null for any bad token.
+export async function verifyLink(db: D1Database, token: string): Promise<string | null> {
+  if (!/^[0-9a-f]{64}$/.test(token)) return null;
+  const nowIso = new Date().toISOString();
+  const hash = await sha256Hex(token);
+  const used = await db
+    .prepare(
+      `UPDATE login_tokens SET used_at = ?2 WHERE token_hash = ?1 AND used_at IS NULL AND expires_at > ?2 RETURNING email`,
+    )
+    .bind(hash, nowIso)
+    .first<{ email: string }>();
+  if (!used) return null;
+  await db
+    .prepare(
+      `INSERT OR IGNORE INTO users (id, email, is_admin, created_at)
+       SELECT ?1, ?2, CASE WHEN EXISTS (SELECT 1 FROM users) THEN 0 ELSE 1 END, ?3`,
+    )
+    .bind(newId(), used.email, nowIso)
+    .run();
+  const user = await db.prepare(`SELECT id FROM users WHERE email = ?1`).bind(used.email).first<{ id: string }>();
+  return user?.id ?? null;
+}

@@ -1,9 +1,17 @@
 import { Hono } from 'hono';
-import type { Env } from './env';
+import { requireUser, type AppEnv } from './auth/session';
+import { authRoutes, meRoutes } from './routes/auth';
+import { companyRoutes } from './routes/company';
 
-const app = new Hono<{ Bindings: Env }>();
+const app = new Hono<AppEnv>();
 
 app.get('/api/health', (c) => c.json({ ok: true }));
+app.route('/api/auth', authRoutes);
+
+// Everything below needs a signed-in user (and a company, except /api/company and /api/me).
+app.use('/api/*', requireUser);
+app.route('/api', meRoutes);
+app.route('/api', companyRoutes);
 
 // Unknown /api paths are JSON 404s; anything else is the React single-page app.
 app.notFound((c) => {

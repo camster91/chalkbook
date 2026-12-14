@@ -1,0 +1,86 @@
+import { env } from 'cloudflare:workers';
+import app from '../src/worker/index';
+import { createSession } from '../src/worker/auth/session';
+import { setSetting } from '../src/worker/settings';
+import type { Province } from '../src/worker/tax/rates';
+
+export interface SentEmail {
+  from: unknown;
+  to: unknown;
+  subject: string;
+  text?: string;
+}
+
+export const sentEmails: SentEmail[] = [];
+
+// The real EMAIL binding is replaced so tests can read what would have been sent.
+const mockEmail = {
+  async send(msg: SentEmail) {
+    sentEmails.push(msg);
+    return { messageId: `test-${sentEmails.length}` };
+  },
+};
+
+const testEnv = Object.assign(Object.create(env), { EMAIL: mockEmail }) as typeof env;
+
+let ipCounter = 0;
+
+// Calls the worker in-process. Each call gets its own client IP unless one is given, so the
+// per-IP sign-in limit does not leak between tests.
+export async function api(path: string, init: RequestInit & { ip?: string } = {}): Promise<Response> {
+  const { ip, ...rest } = init;
+  const headers = new Headers(rest.headers);
+  if (!headers.has('cf-connecting-ip')) headers.set('cf-connecting-ip', ip ?? `10.0.0.${++ipCounter % 250}`);
+  return app.request(`https://x${path}`, { ...rest, headers }, testEnv);
+}
+
+export function post(body: unknown, cookie?: string, method = 'POST'): RequestInit {
+  return {
+    method,
+    headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
+    body: JSON.stringify(body),
+  };
+}
+
+export const get = (cookie?: string): RequestInit => ({ headers: cookie ? { cookie } : {} });
+
+export function lastEmailToken(): string {
+  const m = /token=([0-9a-f]{64})/.exec(sentEmails.at(-1)?.text ?? '');
+  if (!m) throw new Error('no sign-in email captured');
+  return m[1];
+}
+
+export async function resetAuthState(): Promise<void> {
+  sentEmails.length = 0;
+  for (const t of ['audit_log', 'sessions', 'login_tokens', 'rate_limits', 'users', 'companies', 'settings']) {
+    await env.DB.prepare(`DELETE FROM ${t}`).run();
+  }
+  await setSetting(env.DB, 'email_from', 'noreply@example.test');
+}
+
+// Inserts a user, a company and a session directly. Returns the cookie header value.
+export async function signUp(
+  opts: { email?: string; province?: Province; gstRegistered?: boolean } = {},
+): Promise<{ cookie: string; companyId: string; userId: string }> {
+  const userId = crypto.randomUUID();
+  const companyId = crypto.randomUUID();
+  const now = new Date().toISOString();
+  const email = opts.email ?? `${userId}@example.test`;
+  await env.DB.batch([
+    env.DB
+      .prepare(
+        `INSERT INTO companies (id, name, province, gst_registered, year_end_month, created_at) VALUES (?1, ?2, ?3, ?4, 12, ?5)`,
+      )
+      .bind(companyId, 'Test Co', opts.province ?? 'ON', (opts.gstRegistered ?? true) ? 1 : 0, now),
+    env.DB.prepare(`INSERT INTO users (id, company_id, email, created_at) VALUES (?1, ?2, ?3, ?4)`).bind(userId, companyId, email, now),
+  ]);
+  const raw = await createSession(env.DB, userId);
+  return { cookie: `cb_session=${raw}`, companyId, userId };
+}
+
+// Signs in through the real link flow; the user has no company yet.
+export async function signInByLink(email: string): Promise<string> {
+  await api('/api/auth/link', post({ email }));
+  const res = await api(`/api/auth/verify?token=${lastEmailToken()}`, { redirect: 'manual' });
+  return /cb_session=[^;]+/.exec(res.headers.get('set-cookie') ?? '')![0];
+}
