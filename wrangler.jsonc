@@ -8,7 +8,7 @@
     "directory": "./dist/web",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/mcp", "/mcp/*", "/d/*"]
+    "run_worker_first": ["/api/*", "/mcp", "/mcp/*", "/d/*", "/u/*", "/authorize", "/token", "/register", "/.well-known/*"]
   },
   "d1_databases": [
     {
@@ -22,6 +22,8 @@
     { "binding": "RECEIPTS", "bucket_name": "chalkbook-receipts" }
   ],
   "send_email": [{ "name": "EMAIL" }],
+  // OAuth grants and tokens for the MCP server (@cloudflare/workers-oauth-provider).
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "TO_BE_SET_AT_DEPLOY" }],
   // Monthly backup email (1st of the month, 13:00 UTC) and the daily erase of receipts removed over 30 days ago.
   "triggers": { "crons": ["0 13 1 * *", "0 8 * * *"] },
   "observability": { "enabled": true }

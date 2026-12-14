@@ -1,9 +1,20 @@
 import { createMiddleware } from 'hono/factory';
 
-// Paths under /api that take bearer tokens instead of cookies and so skip the Origin check.
-// The MCP endpoint and the OAuth token routes will be listed here when they exist. Keep it empty
-// until then: an exemption is a hole in the CSRF defence.
-export const ORIGIN_EXEMPT_PATHS: readonly string[] = [];
+// Paths that take bearer tokens or client credentials instead of cookies and so skip the Origin
+// check: the MCP endpoint and the OAuth provider's token and client-registration endpoints with
+// their .well-known metadata. The provider answers all of these before the Hono app sees the
+// request, so the list is the record of what is exempt. Nothing else belongs here: an exemption
+// is a hole in the CSRF defence.
+export const ORIGIN_EXEMPT_PATHS: readonly string[] = [
+  '/mcp',
+  '/token',
+  '/register',
+  '/.well-known/oauth-authorization-server',
+  '/.well-known/oauth-protected-resource',
+];
+
+// Cookie pages outside /api whose writes need the same Origin check: the OAuth consent page.
+export const ORIGIN_CHECKED_PAGES: readonly string[] = ['/authorize'];
 
 function originExempt(path: string): boolean {
   return ORIGIN_EXEMPT_PATHS.some((p) => path === p || path.startsWith(`${p}/`));
@@ -28,7 +39,8 @@ export const originCheck = createMiddleware(async (c, next) => {
   if (url.pathname.split('/')[1]?.includes('%')) return c.json({ error: 'bad_path' }, 400);
   const method = c.req.method;
   // c.req.path is the same decoded path the router uses.
-  if (method !== 'GET' && method !== 'HEAD' && c.req.path.startsWith('/api/') && !originExempt(c.req.path)) {
+  const checked = c.req.path.startsWith('/api/') || ORIGIN_CHECKED_PAGES.includes(c.req.path);
+  if (method !== 'GET' && method !== 'HEAD' && checked && !originExempt(c.req.path)) {
     if (c.req.header('origin') !== url.origin) return c.json({ error: 'bad_origin' }, 403);
   }
   await next();
@@ -41,5 +53,9 @@ export const htmlHeaders = createMiddleware(async (c, next) => {
   // Responses from other fetchers can have immutable headers, so copy before setting.
   const res = new Response(c.res.body, c.res);
   for (const [k, v] of Object.entries(HTML_SECURITY_HEADERS)) res.headers.set(k, v);
+  // Hono's res setter copies the old response's headers over the new one, which would put back a
+  // weaker Content-Security-Policy set by the route (the OAuth consent helpers set their own).
+  // Clearing it first makes ours win.
+  c.res = undefined;
   c.res = res;
 });

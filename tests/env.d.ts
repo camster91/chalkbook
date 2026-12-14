@@ -7,6 +7,7 @@ declare global {
       RECEIPTS: R2Bucket;
       ASSETS: Fetcher;
       EMAIL: SendEmail;
+      OAUTH_KV: KVNamespace;
       TEST_MIGRATIONS: D1Migration[];
     }
   }

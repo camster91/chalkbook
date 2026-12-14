@@ -1,7 +1,8 @@
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { app } from '../src/worker/index';
-import { HTML_SECURITY_HEADERS } from '../src/worker/security';
+import { HTML_SECURITY_HEADERS, ORIGIN_EXEMPT_PATHS } from '../src/worker/security';
+import wranglerConfig from '../wrangler.jsonc?raw';
 import headersFile from '../src/web/public/_headers?raw';
 import { api, get, post, resetAuthState, signUp } from './helpers';
 
@@ -52,6 +53,21 @@ describe('Origin check', () => {
   it('does not touch paths outside /api', async () => {
     const res = await api('/mcp', { method: 'POST', origin: null });
     expect(res.status).not.toBe(403);
+  });
+});
+
+describe('Origin exemptions', () => {
+  it('only the MCP endpoint and the OAuth token, registration and metadata routes are exempt', () => {
+    expect([...ORIGIN_EXEMPT_PATHS].sort()).toEqual([
+      '/.well-known/oauth-authorization-server', '/.well-known/oauth-protected-resource', '/mcp', '/register', '/token',
+    ]);
+    expect(ORIGIN_EXEMPT_PATHS.some((p) => p.startsWith('/api'))).toBe(false);
+  });
+
+  it('the worker runs first for the upload page and the OAuth routes', () => {
+    for (const p of ['"/u/*"', '"/authorize"', '"/token"', '"/register"', '"/.well-known/*"', '"/mcp"']) {
+      expect(wranglerConfig, p).toContain(p);
+    }
   });
 });
 
