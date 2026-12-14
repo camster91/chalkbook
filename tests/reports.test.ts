@@ -51,6 +51,28 @@ describe('HST summary', () => {
     expect(await j(await hst(cookie))).toMatchObject({ salesCents: 30000, taxCollectedCents: 3900, itcCents: 0, netCents: 3900 });
   });
 
+  it('a period that straddles the registration date counts only sales from that date on', async () => {
+    const { cookie } = await signUp({ gstRegisteredFrom: '2026-06-15' });
+    const client = await newClient(cookie);
+    const before = await sentInvoice(cookie, client.id, { issueDate: '2026-06-10' });
+    expect(before).toMatchObject({ subtotalCents: 10000, taxCents: 0 });
+    await sentInvoice(cookie, client.id, { issueDate: '2026-06-14', lines: [line(5000)] });
+    await sentInvoice(cookie, client.id, { issueDate: '2026-06-15' }); // the registration day counts
+    await sentInvoice(cookie, client.id, { issueDate: '2026-06-20' });
+    expect(await j(await hst(cookie))).toMatchObject({ salesCents: 20000, taxCollectedCents: 2600, netCents: 2600 });
+    // A period wholly before the registration date has no sales.
+    expect(await j(await hst(cookie, '2026-06-01', '2026-06-14'))).toMatchObject({ salesCents: 0, taxCollectedCents: 0 });
+  });
+
+  it('a partial invoice counts in sales and tax collected', async () => {
+    const { cookie } = await signUp();
+    const client = await newClient(cookie);
+    const inv = await sentInvoice(cookie, client.id, { issueDate: '2026-06-05' });
+    await pay(cookie, inv.id, 5000, { paidDate: '2026-06-06' });
+    expect((await j(await api(`/api/documents/${inv.id}`, get(cookie)))).status).toBe('partial');
+    expect(await j(await hst(cookie))).toMatchObject({ salesCents: 10000, taxCollectedCents: 1300 });
+  });
+
   it('uses the tax stored on each invoice, never the rate table', async () => {
     const { cookie } = await signUp();
     const client = await newClient(cookie);

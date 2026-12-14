@@ -1,6 +1,6 @@
 // GST/HST summary for a period: what the owner files.
-// - Sales and tax collected: invoices sent, partial or paid whose issue date is in the period
-//   (owed by invoice date, paid or not). Tax collected is the tax stored on each invoice, never
+// - Sales and tax collected: invoices sent, partial or paid whose issue date is in the period and
+//   on or after the registration date (owed by invoice date, paid or not). Tax collected is the tax stored on each invoice, never
 //   worked out again from rates. Drafts, voids and quotes never count.
 // - Tax claimed back: itcCents() on each non-removed expense dated in the period, only where tax
 //   applied on its date (see eligibility.ts).
@@ -51,10 +51,14 @@ export async function hstSummary(cdb: CompanyDb, company: CompanyRow, from: stri
   const reason = unsupportedReason(company);
   if (reason) return { ...zeros, supported: false, reason };
 
+  // Sales count only from the registration date: invoices before it carry no tax and belong to no
+  // return. A period that straddles the date starts there (later than `to` gives no rows).
+  const reg = company.gst_registered_from;
+  const salesFrom = reg !== null && reg > from ? reg : from;
   const sales = await cdb.first<{ sales: number; tax: number }>(
     `SELECT COALESCE(SUM(subtotal_cents), 0) AS sales, COALESCE(SUM(tax_cents), 0) AS tax FROM documents
      WHERE company_id = ?1 AND ${COUNTED_INVOICE} AND issue_date >= ?2 AND issue_date <= ?3`,
-    from,
+    salesFrom,
     to,
   );
   const expenses = await cdb.all<{ expense_date: string; category: string; tax_paid_cents: number }>(
