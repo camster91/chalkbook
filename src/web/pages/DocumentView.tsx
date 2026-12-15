@@ -37,6 +37,13 @@ export function DocumentView() {
   const d = res.data;
   useTitle(d ? `${kindWord(d)} ${d.number}` : 'Invoice', APP_NAME);
 
+  if (res.error && res.status === 404) {
+    return (
+      <Notice tone="info">
+        This invoice or quote was not found. It may have been deleted. <Link to="/invoices">Back to invoices</Link>
+      </Notice>
+    );
+  }
   if (res.error) return <Problem text={res.error} retry={res.retry} />;
   if (!d) return <div className="sp-skeleton" style={{ height: 200 }} aria-label="Loading" />;
 
@@ -186,7 +193,7 @@ export function DocumentView() {
             )}
           </dl>
           <div className="sp-scroll" role="region" aria-label="Line items" tabIndex={0}>
-            <table className="sp-table">
+            <table className="sp-table lines-table">
               <thead>
                 <tr>
                   <th scope="col">Description</th>
@@ -198,10 +205,10 @@ export function DocumentView() {
               <tbody>
                 {(d.lines ?? []).map((l, i) => (
                   <tr key={i}>
-                    <td className="wrap-cell">{l.description}</td>
-                    <td className="sp-num">{formatDecimal(l.qtyHundredths, 2)}</td>
-                    <td className="sp-num">{formatCents(l.unitCents)}</td>
-                    <td className="sp-num">{formatCents(l.lineCents)}</td>
+                    <td className="wrap-cell" data-label="Description">{l.description}</td>
+                    <td className="sp-num" data-label="Qty">{formatDecimal(l.qtyHundredths, 2)}</td>
+                    <td className="sp-num" data-label="Unit price">{formatCents(l.unitCents)}</td>
+                    <td className="sp-num" data-label="Amount">{formatCents(l.lineCents)}</td>
                   </tr>
                 ))}
               </tbody>

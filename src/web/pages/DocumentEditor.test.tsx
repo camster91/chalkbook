@@ -46,6 +46,7 @@ beforeEach(() => {
     if (path === '/api/jobs') return json(200, jobs);
     if (path === '/api/documents' && method === 'POST') return json(201, doc);
     if (path === '/api/documents/d1/send') return sendReply();
+    if (path === '/api/documents/gone') return json(404, { error: 'not_found' });
     if (path === '/api/documents/d1' || path === '/api/documents/d2') return json(200, docFor(path));
     return json(200, []);
   }));
@@ -241,5 +242,12 @@ describe('DocumentView', () => {
     expect(within(dialog).getByText('Add your GST/HST number in Settings before you send invoices.')).toBeTruthy();
     expect(within(dialog).getByRole('link', { name: 'Open Settings' }).getAttribute('href')).toBe('/settings#gst');
     expect((within(dialog).getByRole('button', { name: 'Send to client' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('a missing invoice says so plainly with a way back, not Try again', async () => {
+    renderView('gone');
+    await waitFor(() => expect(screen.getByText(/was not found/)).toBeTruthy());
+    expect(screen.getByRole('link', { name: 'Back to invoices' }).getAttribute('href')).toBe('/invoices');
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 });

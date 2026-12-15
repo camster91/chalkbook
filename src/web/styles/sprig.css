@@ -347,3 +347,13 @@ ol.steps{padding-left:22px;margin:16px 0;display:flex;flex-direction:column;gap:
 @media(max-width:760px){ul.check-list li{flex-wrap:wrap}ul.check-list li>div{flex-basis:100%}}
 .card>.entries:first-child{margin-top:0}
 .sp .card>.entries:first-child>.entry:first-child{border-top:0;padding-top:0}
+/* Invoice lines on phones: each line is a small stack, so price and amount are never cut off. */
+@media (max-width:560px){
+  .lines-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .lines-table,.lines-table tbody,.lines-table tr,.lines-table td{display:block;width:100%}
+  .lines-table tr{padding:10px 0;border-bottom:1px solid var(--sp-line)}
+  .lines-table td{border:0;padding:2px 0;text-align:left;display:flex;justify-content:space-between;gap:12px}
+  .lines-table td::before{content:attr(data-label);color:var(--sp-muted)}
+  .lines-table td.wrap-cell{display:block;font-weight:600}
+  .lines-table td.wrap-cell::before{content:none}
+}

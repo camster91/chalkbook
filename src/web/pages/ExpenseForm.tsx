@@ -124,6 +124,10 @@ function Form({
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [addedSubs, setAddedSubs] = useState<Contact[]>([]);
+  // Open straight away when the expense already has something in these fields.
+  const [more, setMore] = useState(
+    () => !!expense && (!!expense.sellerName || !!expense.sellerGstNumber || !!expense.jobId || expense.paidPersonally || expense.flags.length > 0),
+  );
   const [newSub, setNewSub] = useState<string | null>(null);
   const allSubs = [...(subs.data ?? []), ...addedSubs];
   // Unsaved changes: anything typed or picked since the form opened.
@@ -180,6 +184,7 @@ function Form({
     if (!category) found.category = 'Choose a category.';
     setErrors(found);
     setProblem('');
+    if (found.date || found.sellerGst) setMore(true);
     if (Object.keys(found).length) {
       requestAnimationFrame(() => document.querySelector<HTMLElement>('.sp-dialog [aria-invalid="true"]')?.focus());
       return;
@@ -203,7 +208,10 @@ function Form({
         : await api<Expense>('/api/expenses', { method: 'POST', body });
     } catch (err) {
       const f = err instanceof ApiError && err.field ? SERVER_FIELD[err.field] : undefined;
-      if (f) setErrors({ [f[0]]: f[1] });
+      if (f) {
+        if (['date', 'seller', 'sellerGst', 'jobId'].includes(f[0])) setMore(true);
+        setErrors({ [f[0]]: f[1] });
+      }
       else setProblem(err instanceof ApiError && err.error === 'removed' ? 'This expense was removed.' : errorMessage(err));
       setBusy(false);
       return;
@@ -255,6 +263,7 @@ function Form({
           </a>
         )}
       </div>
+      {/* What every receipt needs first; the rest waits under More details (short on a phone). */}
       <div className="sp-grid">
         <Field label="Total paid (CAD)" hint="Including tax" error={errors.total}>
           <input className="sp-input" inputMode="decimal" placeholder="0.00" value={total} data-autofocus onChange={(e) => setTotal(e.target.value)} />
@@ -262,19 +271,6 @@ function Form({
         <Field label="GST/HST paid" hint="From the receipt. Blank if none." error={errors.tax}>
           <input className="sp-input" inputMode="decimal" placeholder="0.00" value={tax} onChange={(e) => setTax(e.target.value)} />
         </Field>
-        <Field label="Date" error={errors.date}>
-          <input className="sp-input" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-        </Field>
-      </div>
-      <div className="sp-grid">
-        <Field label="Seller (optional)" error={errors.seller}>
-          <input className="sp-input" value={seller} maxLength={200} onChange={(e) => setSeller(e.target.value)} />
-        </Field>
-        <Field label="Seller’s GST/HST number (optional)" hint="Needed to claim the tax back on larger receipts." error={errors.sellerGst}>
-          <input className="sp-input" value={sellerGst} maxLength={20} onChange={(e) => setSellerGst(e.target.value)} />
-        </Field>
-      </div>
-      <div className="sp-grid">
         <Field label="Category" error={errors.category}>
           <select className="sp-input" value={category} onChange={(e) => setCategory(e.target.value)}>
             <option value="">Choose…</option>
@@ -285,6 +281,8 @@ function Form({
             ))}
           </select>
         </Field>
+      </div>
+      <div className="sp-grid">
         <Field
           label="Paid to (subcontractor)"
           hint={category === 'subcontractors' && !paidTo ? undefined : 'Only for payments to a subcontractor. Counts toward their yearly T5018 total.'}
@@ -299,18 +297,6 @@ function Form({
             ))}
           </select>
         </Field>
-        {(jobs.data?.length ?? 0) > 0 && (
-          <Field label="Job (optional)" error={errors.jobId}>
-            <select className="sp-input" value={jobId} onChange={(e) => setJobId(e.target.value)}>
-              <option value="">No job</option>
-              {jobs.data!.map((j) => (
-                <option key={j.id} value={j.id}>
-                  {j.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-        )}
       </div>
       {category === 'subcontractors' && !paidTo && (
         <Notice tone="warning">Choose who you paid, so it counts toward their T5018 slip. Not listed? Add them below.</Notice>
@@ -345,9 +331,42 @@ function Form({
           </button>
         </div>
       )}
-      <label className="sp-choice">
-        <input type="checkbox" checked={personal} onChange={(e) => setPersonal(e.target.checked)} />I paid with my own money
-      </label>
+      {!more ? (
+        <button type="button" className="sp-button sp-ghost sp-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setMore(true)}>
+          More details (date, seller, job)
+        </button>
+      ) : (
+        <>
+          <div className="sp-grid">
+            <Field label="Date" error={errors.date}>
+              <input className="sp-input" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+            </Field>
+            {(jobs.data?.length ?? 0) > 0 && (
+              <Field label="Job (optional)" error={errors.jobId}>
+                <select className="sp-input" value={jobId} onChange={(e) => setJobId(e.target.value)}>
+                  <option value="">No job</option>
+                  {jobs.data!.map((j) => (
+                    <option key={j.id} value={j.id}>
+                      {j.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+          </div>
+          <div className="sp-grid">
+            <Field label="Seller (optional)" error={errors.seller}>
+              <input className="sp-input" value={seller} maxLength={200} onChange={(e) => setSeller(e.target.value)} />
+            </Field>
+            <Field label="Seller’s GST/HST number (optional)" hint="Needed to claim the tax back on larger receipts." error={errors.sellerGst}>
+              <input className="sp-input" value={sellerGst} maxLength={20} onChange={(e) => setSellerGst(e.target.value)} />
+            </Field>
+          </div>
+          <label className="sp-choice">
+            <input type="checkbox" checked={personal} onChange={(e) => setPersonal(e.target.checked)} />I paid with my own money
+          </label>
+        </>
+      )}
       {current && current.itcCents > 0 && (
         <p className="muted">Tax you can claim back: {formatCents(current.itcCents)}</p>
       )}

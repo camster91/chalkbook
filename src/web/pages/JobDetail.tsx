@@ -6,6 +6,7 @@ import { AiBadge } from '../components/Badge';
 import { EmptyState } from '../components/EmptyState';
 import { HistoryButton } from '../components/History';
 import { Icon } from '../components/Icon';
+import { Notice } from '../components/Notice';
 import { useToast } from '../components/Toast';
 import { longDate } from '../dates';
 import { Problem, unconfirmed, useLoad, useTitle } from '../hooks';
@@ -66,12 +67,26 @@ export function JobDetail() {
             </div>
           )}
           <div>
-            <dt>Profit so far</dt>
+            <dt>Profit so far (before tax)</dt>
             <dd className="sp-num">{formatCents(j.profitCents)}</dd>
           </div>
+          {(j.taxCollectedCents ?? 0) > 0 && (
+            <div>
+              <dt>GST/HST collected (not profit)</dt>
+              <dd className="sp-num">{formatCents(j.taxCollectedCents!)}</dd>
+            </div>
+          )}
         </dl>
       </section>
-      <JobRecords id={j.id} />
+      <JobRecords
+        id={j.id}
+        status={j.status}
+        onDone={async () => {
+          await api(`/api/jobs/${j.id}`, { method: 'PATCH', body: { status: 'done' } });
+          toast('Job marked done.');
+          job.retry();
+        }}
+      />
       <JobForm
         open={editing}
         job={j}
@@ -85,7 +100,7 @@ export function JobDetail() {
   );
 }
 
-function JobRecords({ id }: { id: string }) {
+function JobRecords({ id, status, onDone }: { id: string; status: Job['status']; onDone: () => Promise<void> }) {
   const q = `jobId=${encodeURIComponent(id)}`;
   const docs = useLoad<Doc[]>(`/api/documents?${q}`);
   const expenses = useLoad<Expense[]>(`/api/expenses?${q}`);
@@ -113,8 +128,19 @@ function JobRecords({ id }: { id: string }) {
       {body}
     </section>
   );
+  // Every invoice paid (voided ones aside): suggest closing the job.
+  const live = invoices.filter((d) => d.status !== 'void');
+  const allPaid = status !== 'done' && live.length > 0 && live.every((d) => d.status === 'paid');
   return (
     <div className="sp-stack panel" style={{ '--gap': '20px' } as CSSProperties}>
+      {allPaid && (
+        <Notice tone="positive">
+          Every invoice on this job is paid.{' '}
+          <button type="button" className="sp-button sp-secondary sp-sm" onClick={() => void onDone()}>
+            Mark the job done
+          </button>
+        </Notice>
+      )}
       {quotes.length > 0 && section('Quotes', 'quotes', <DocRows docs={quotes} />)}
       {invoices.length > 0 && section('Invoices', 'invoices', <DocRows docs={invoices} />)}
       {invoices.length > 0 && section('Payments', 'payments', <JobPayments invoices={invoices} />)}

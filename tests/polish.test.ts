@@ -284,3 +284,19 @@ describe('minor m7: an invoice history shows its payments and the quote it came 
     expect(said).toEqual(['Payment of $50.00 removed', 'Payment of $50.00 recorded', 'send', 'create', 'Made from quote Q-0001']);
   });
 });
+
+describe('minor m8: a quoted job becomes active when its first invoice is sent', () => {
+  it('moves quoted to active once, with an audit row; other statuses stay', async () => {
+    const { cookie, companyId } = await signUp();
+    const client = await newClient(cookie);
+    const job = await newJob(cookie, client.id);
+    expect(job.status).toBe('quoted');
+    await sentInvoice(cookie, client.id, { jobId: job.id });
+    expect((await j(await api(`/api/jobs/${job.id}`, get(cookie)))).status).toBe('active');
+    const rows = await env.DB.prepare(`SELECT action FROM audit_log WHERE company_id = ?1 AND entity = 'job' AND entity_id = ?2`).bind(companyId, job.id).all();
+    expect(rows.results.map((r) => r.action)).toEqual(['create', 'update']);
+    await api(`/api/jobs/${job.id}`, patch({ status: 'done' }, cookie));
+    await sentInvoice(cookie, client.id, { jobId: job.id });
+    expect((await j(await api(`/api/jobs/${job.id}`, get(cookie)))).status).toBe('done');
+  });
+});

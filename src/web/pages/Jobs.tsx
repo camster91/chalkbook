@@ -27,7 +27,7 @@ export function JobStatusBadge({ status }: { status: Job['status'] }) {
   return <Badge label={label} tone={tone} />;
 }
 
-// Every job with its status and profit so far (payments in minus expenses, from the server).
+// Every job with its status and profit so far, before tax (services/income.ts).
 export function Jobs() {
   useTitle('Jobs', APP_NAME);
   const toast = useToast();
@@ -41,7 +41,7 @@ export function Jobs() {
       <div className="intro">
         <div>
           <h1>Jobs</h1>
-          <p className="muted">Profit so far is payments received on a job’s invoices minus its expenses.</p>
+          <p className="muted">Profit so far is what clients paid on a job’s invoices minus its expenses, both before GST/HST.</p>
         </div>
         <div className="actions">
           <button type="button" className="sp-button" onClick={() => setAdding(true)}>
@@ -70,7 +70,7 @@ export function Jobs() {
                 <div>
                   <JobStatusBadge status={j.status} />
                 </div>
-                <div className="muted hide">Profit so far</div>
+                <div className="muted hide">Profit before tax</div>
                 <div className={`right${j.profitCents > 0 ? ' in' : ''}`}>{formatCents(j.profitCents)}</div>
               </Link>
             ))}

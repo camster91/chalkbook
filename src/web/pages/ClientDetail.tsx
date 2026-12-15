@@ -128,7 +128,7 @@ function ClientRecords({ id }: { id: string }) {
                 <div>
                   <JobStatusBadge status={j.status} />
                 </div>
-                <div className="muted hide">Profit so far</div>
+                <div className="muted hide">Profit before tax</div>
                 <div className="right">{formatCents(j.profitCents)}</div>
               </Link>
             ))}

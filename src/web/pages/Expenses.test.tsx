@@ -95,3 +95,17 @@ describe('Expenses', () => {
     expect(posted[0]).toMatchObject({ category: 'subcontractors', paidToContactId: 's9', totalCents: 80000 });
   });
 });
+
+describe('Snap receipt on a phone', () => {
+  it('shows photo, total, tax, category and paid to first; date, seller, job and own money under More details', async () => {
+    renderIt();
+    fireEvent.click(await screen.findByRole('button', { name: /Snap receipt/ }));
+    expect(screen.getByLabelText('Total paid (CAD)')).toBeTruthy();
+    expect(screen.queryByLabelText('Seller (optional)')).toBeNull();
+    expect(screen.queryByLabelText('Date')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /More details/ }));
+    expect(screen.getByLabelText('Seller (optional)')).toBeTruthy();
+    expect(screen.getByLabelText('Date')).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: /my own money/ })).toBeTruthy();
+  });
+});

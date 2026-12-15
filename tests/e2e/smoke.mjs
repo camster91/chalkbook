@@ -136,6 +136,7 @@ async function walkScreens(page, email) {
   await dialog().getByAltText('The receipt you chose').waitFor();
   await dialog().getByLabel('Total paid (CAD)').fill('45.20');
   await dialog().getByLabel('GST/HST paid').fill('5.20');
+  await dialog().getByRole('button', { name: /More details/ }).click();
   await dialog().getByLabel('Seller (optional)').fill('Home Depot');
   await dialog().getByLabel('Category').selectOption('materials');
   await dialog().getByRole('button', { name: 'Save expense' }).click();

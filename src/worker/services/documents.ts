@@ -576,6 +576,16 @@ export async function sendDocument(
   }
   const to: DocStatus = cur.kind === 'invoice' && v.totalCents === 0 ? 'paid' : 'sent';
   const applying = deposits.map((d) => applyStatements(d, id, cur.issue_date, actor).statements).flat();
+  // The first invoice sent on a quoted job means the work is on: the job becomes active.
+  const job = cur.kind === 'invoice' && cur.job_id
+    ? await cdb.first<{ status: string }>(`SELECT status FROM jobs WHERE company_id = ?1 AND id = ?2`, cur.job_id)
+    : null;
+  const jobActive: Stmt[] = job?.status === 'quoted'
+    ? [
+        { sql: `UPDATE jobs SET status = 'active' WHERE company_id = ?1 AND id = ?2 AND status = 'quoted'`, params: [cur.job_id] },
+        auditStatement({ ...actor, entity: 'job', entityId: cur.job_id!, action: 'update', before: { status: 'quoted' }, after: { status: 'active' } }),
+      ]
+    : [];
   try {
     await cdb.batch([
       {
@@ -594,6 +604,7 @@ export async function sendDocument(
       }),
       ...applying,
       ...(applying.length ? [statusStatement(id)] : []),
+      ...jobActive,
     ]);
   } catch (e) {
     if (!isGuardError(e)) throw e;
