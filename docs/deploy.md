@@ -69,10 +69,10 @@ Wrangler creates the DNS record and certificate on deploy. (Or attach it later i
 npx wrangler d1 migrations apply chalkbook --remote
 ```
 
-Sign-in by email needs the "from" address before anyone can sign in, and the Admin page needs a sign-in. So set the first two settings straight in the database:
+Sign-in by email needs the "from" address before anyone can sign in, and the Admin page needs a sign-in. So set the first settings straight in the database. `admin_email` is your own email (lower case): only someone who signs in with it becomes the admin, so a stranger who signs in first does not.
 
 ```sh
-npx wrangler d1 execute chalkbook --remote --command "INSERT OR REPLACE INTO settings (key, value) VALUES ('email_from', 'noreply@chalkbook.ca'), ('app_url', 'https://chalkbook.ca');"
+npx wrangler d1 execute chalkbook --remote --command "INSERT OR REPLACE INTO settings (key, value) VALUES ('email_from', 'noreply@chalkbook.ca'), ('app_url', 'https://chalkbook.ca'), ('admin_email', 'you@example.com');"
 ```
 
 ## 6. Check and deploy
@@ -89,7 +89,7 @@ npx wrangler deploy
 
 ## 7. Become the admin
 
-The **first person to sign in becomes the admin**. Do it straight after the deploy, before you share the address.
+Only the person who signs in with the `admin_email` from step 5 becomes the admin (an admin already set stays one). Without `admin_email`, the first person to sign in becomes the admin, so set it before the address is public. Then check: `npx wrangler d1 execute chalkbook --remote --command "SELECT email, is_admin FROM users;"`.
 
 1. Open `https://chalkbook.ca`, enter your email, open the link, press Sign in.
 2. Set up your company. (The app sends anyone without a company to Setup first.) Then open `https://chalkbook.ca/admin`.
@@ -100,6 +100,7 @@ The **first person to sign in becomes the admin**. Do it straight after the depl
    - **Privacy contact email** (`privacy_contact_email`): shown on the Privacy page.
    - Optional **Google client ID and secret**: in Google Cloud Console make an OAuth client (Web application) with the redirect address `https://chalkbook.ca/api/auth/google/callback`.
    - Optional **Turnstile site key and secret**: from Cloudflare Turnstile, with `chalkbook.ca` as the hostname.
+   - **Admin email** (`admin_email`): set in step 5, check it.
    - **Changes per company per hour** (`write_limit_per_hour`): blank means 300.
 4. Fill in the names in `docs/breach-plan.md` ("Decides" and "Backup").
 

@@ -18,7 +18,8 @@ const PLAIN_KEYS = ['google_client_id', 'turnstile_site_key'] as const;
 const URL_KEYS = ['app_url'] as const;
 // Whole numbers above zero. Blank clears the setting (the default applies).
 const NUMBER_KEYS = ['write_limit_per_hour'] as const;
-const EMAIL_KEYS = ['email_from', 'support_email', 'privacy_contact_email'] as const;
+// admin_email: who becomes admin on sign-in (auth/magic.ts findOrCreateUser).
+const EMAIL_KEYS = ['email_from', 'support_email', 'privacy_contact_email', 'admin_email'] as const;
 // Write-only: saved, never sent back. GET says only whether each is set.
 const SECRET_KEYS = ['google_client_secret', 'turnstile_secret'] as const;
 const MAX_LEN = 500;

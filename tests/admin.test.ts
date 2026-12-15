@@ -57,6 +57,14 @@ describe('admin settings', () => {
     expect(await getSetting(env.DB, 'google_client_secret')).toBe('shh-secret');
   });
 
+  it('admin_email is shown and saved like the other email settings', async () => {
+    const { cookie } = await signUp({ isAdmin: true });
+    expect(await (await api('/api/admin/settings', get(cookie))).json()).toMatchObject({ admin_email: null });
+    expect((await api('/api/admin/settings', put({ admin_email: ' Boss@Example.test ' }, cookie))).status).toBe(200);
+    expect(await (await api('/api/admin/settings', get(cookie))).json()).toMatchObject({ admin_email: 'boss@example.test' });
+    expect((await api('/api/admin/settings', put({ admin_email: 'not an email' }, cookie))).status).toBe(422);
+  });
+
   it('a field left out is not changed; an empty string clears it', async () => {
     const { cookie } = await signUp({ isAdmin: true });
     await api('/api/admin/settings', put({ google_client_id: 'cid', google_client_secret: 's' }, cookie));

@@ -2,6 +2,7 @@ import { APP_NAME } from '../../shared/brand';
 import type { Env } from '../env';
 import { sendEmail } from '../email';
 import { newId } from '../tenant';
+import { getSetting } from '../settings';
 import { randomHex, sha256Hex } from './session';
 
 const TOKEN_MINUTES = 15;
@@ -109,15 +110,21 @@ export async function verifyLink(db: D1Database, token: string): Promise<string 
 }
 
 // Returns the user id for this (already normalized) email, creating the user on first sign-in.
-// The first user ever created is the admin. Shared by the email link and Google sign-in.
+// Shared by the email link and Google sign-in. Who becomes admin:
+// - admin_email set (Admin page): only a user signing in with that email, new or existing.
+//   Existing admins stay admins.
+// - admin_email not set: the first user ever created.
 export async function findOrCreateUser(db: D1Database, email: string): Promise<string | null> {
+  const adminEmail = normalizeEmail(await getSetting(db, 'admin_email'));
+  const isAdminEmail = adminEmail !== null && adminEmail === email;
   await db
     .prepare(
       `INSERT OR IGNORE INTO users (id, email, is_admin, created_at)
-       SELECT ?1, ?2, CASE WHEN EXISTS (SELECT 1 FROM users) THEN 0 ELSE 1 END, ?3`,
+       SELECT ?1, ?2, CASE WHEN ?4 = 1 THEN 1 WHEN ?5 = 1 THEN 0 WHEN EXISTS (SELECT 1 FROM users) THEN 0 ELSE 1 END, ?3`,
     )
-    .bind(newId(), email, new Date().toISOString())
+    .bind(newId(), email, new Date().toISOString(), isAdminEmail ? 1 : 0, adminEmail !== null ? 1 : 0)
     .run();
+  if (isAdminEmail) await db.prepare(`UPDATE users SET is_admin = 1 WHERE email = ?1 AND is_admin = 0`).bind(email).run();
   const user = await db.prepare(`SELECT id FROM users WHERE email = ?1`).bind(email).first<{ id: string }>();
   return user?.id ?? null;
 }

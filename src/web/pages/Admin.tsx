@@ -9,7 +9,9 @@ import { useToast } from '../components/Toast';
 import { Problem, useLoad, useTitle } from '../hooks';
 import { NotFound } from './NotFound';
 
-type Plain = 'google_client_id' | 'turnstile_site_key' | 'app_url' | 'write_limit_per_hour' | 'email_from' | 'support_email' | 'privacy_contact_email';
+type Plain =
+  | 'google_client_id' | 'turnstile_site_key' | 'app_url' | 'write_limit_per_hour' | 'email_from' | 'support_email' | 'privacy_contact_email'
+  | 'admin_email';
 type Secret = 'google_client_secret' | 'turnstile_secret';
 type Settings = Record<Plain, string | null> &
   Record<`${Secret}_set`, boolean> & { last_email_error?: { at: string; message: string } | null };
@@ -31,6 +33,7 @@ const FIELDS: { key: Plain | Secret; label: string; help: string; secret?: boole
   { group: 'Email', key: 'support_email', label: 'Support email', type: 'email', help: 'The address people should write to for help.' },
   { group: 'Email', key: 'privacy_contact_email', label: 'Privacy contact email', type: 'email', help: `The address for questions about the data kept in ${APP_NAME}.` },
   { group: 'App', key: 'app_url', label: 'App address', help: 'The app’s own address starting with https://, like https://app.example.com. Used for links in emails sent outside a visit, like the monthly backup.' },
+  { group: 'App', key: 'admin_email', label: 'Admin email', type: 'email', help: 'Only someone who signs in with this email becomes an admin. Admins you already have stay admins. Blank means the first person to sign in became the admin.' },
   { group: 'App', key: 'write_limit_per_hour', label: 'Changes per company per hour', help: 'The most changes one company can make in an hour, from the app and AI apps together. Blank means 300.' },
 ];
 const GROUPS = [...new Set(FIELDS.map((f) => f.group))];

@@ -1,4 +1,5 @@
 import { env } from 'cloudflare:workers';
+import { setSetting } from '../src/worker/settings';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { sha256Hex } from '../src/worker/auth/session';
 import { companyDb } from '../src/worker/tenant';
@@ -180,6 +181,23 @@ describe('sessions and users', () => {
     const c2 = await signInByLink('second@b.ca');
     expect(((await (await api('/api/me', get(c1))).json()) as { isAdmin: boolean }).isAdmin).toBe(true);
     expect(((await (await api('/api/me', get(c2))).json()) as { isAdmin: boolean }).isAdmin).toBe(false);
+  });
+
+  it('with admin_email set, only that email becomes admin, even when it is not the first user', async () => {
+    await setSetting(env.DB, 'admin_email', 'boss@b.ca');
+    const c1 = await signInByLink('first@b.ca');
+    const c2 = await signInByLink('Boss@B.ca');
+    expect(((await (await api('/api/me', get(c1))).json()) as { isAdmin: boolean }).isAdmin).toBe(false);
+    expect(((await (await api('/api/me', get(c2))).json()) as { isAdmin: boolean }).isAdmin).toBe(true);
+  });
+
+  it('with admin_email set, an existing user with that email becomes admin on sign-in; other admins stay', async () => {
+    const c0 = await signInByLink('first@b.ca'); // the first user, admin by the old rule
+    await signInByLink('boss@b.ca');
+    await setSetting(env.DB, 'admin_email', 'boss@b.ca');
+    const c2 = await signInByLink('boss@b.ca');
+    expect(((await (await api('/api/me', get(c2))).json()) as { isAdmin: boolean }).isAdmin).toBe(true);
+    expect(((await (await api('/api/me', get(c0))).json()) as { isAdmin: boolean }).isAdmin).toBe(true);
   });
 
   it('signing in again reuses the same user', async () => {
