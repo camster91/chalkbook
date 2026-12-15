@@ -461,30 +461,9 @@ export async function updateDocument(
   return getDocument(cdb, company, id, now);
 }
 
-// Moves a status from one value to another, guarded so a concurrent change fails the batch.
-async function transition(
-  cdb: CompanyDb,
-  id: string,
-  from: DocStatus,
-  to: DocStatus,
-  actor: Actor,
-  action: 'send',
-): Promise<boolean> {
-  try {
-    await cdb.batch([
-      {
-        sql: `UPDATE documents SET status = CASE WHEN status = ?3 THEN ?4 ELSE NULL END WHERE company_id = ?1 AND id = ?2`,
-        params: [id, from, to],
-      },
-      auditStatement({ ...actor, entity: 'document', entityId: id, action, before: { status: from }, after: { status: to } }),
-    ]);
-    return true;
-  } catch (e) {
-    if (isGuardError(e)) return false;
-    throw e;
-  }
-}
-
+// Sending works out tax again from the stored fields, so a draft made before the company
+// registered (or stopped being registered), or before a rate change, goes out with today's
+// rules for its own issue date. A $0 invoice has nothing to collect, so it is paid at once.
 export async function sendDocument(
   cdb: CompanyDb,
   company: CompanyRow,
@@ -495,9 +474,36 @@ export async function sendDocument(
   const cur = await getRow(cdb, id, companyToday(company, now));
   if (!cur) return notFound;
   if (cur.status !== 'draft') return conflict('invalid_status');
-  const must = await mustRegisterProblem(cdb, company, { kind: cur.kind, issueDate: cur.issue_date, subtotalCents: cur.subtotal_cents }, now);
+  const lines = (await getLines(cdb, id)).map(lineJson);
+  const v = await checkInput(cdb, company, {
+    kind: cur.kind, clientId: cur.client_id, jobId: cur.job_id, issueDate: cur.issue_date, dueDate: cur.due_date,
+    notes: cur.notes, lines,
+  });
+  if (isFail(v)) return fail(v);
+  const must = await mustRegisterProblem(cdb, company, v, now);
   if (must) return fail(must);
-  if (!(await transition(cdb, id, 'draft', 'sent', actor, 'send'))) return conflict('invalid_status');
+  const to: DocStatus = cur.kind === 'invoice' && v.totalCents === 0 ? 'paid' : 'sent';
+  try {
+    await cdb.batch([
+      {
+        // Guard: fails the batch if the document stopped being a draft since it was read.
+        sql: `UPDATE documents SET status = CASE WHEN status = 'draft' THEN ?3 ELSE NULL END,
+           tax_province = ?4, tax_label = ?5, tax_bp = ?6, subtotal_cents = ?7, tax_cents = ?8, total_cents = ?9
+         WHERE company_id = ?1 AND id = ?2`,
+        params: [id, to, v.taxProvince, v.taxLabel, v.taxBp, v.subtotalCents, v.taxCents, v.totalCents],
+      },
+      auditStatement({
+        ...actor, entity: 'document', entityId: id, action: 'send',
+        before: { status: cur.status, taxProvince: cur.tax_province, taxLabel: cur.tax_label, taxBp: cur.tax_bp,
+          subtotalCents: cur.subtotal_cents, taxCents: cur.tax_cents, totalCents: cur.total_cents },
+        after: { status: to, taxProvince: v.taxProvince, taxLabel: v.taxLabel, taxBp: v.taxBp,
+          subtotalCents: v.subtotalCents, taxCents: v.taxCents, totalCents: v.totalCents },
+      }),
+    ]);
+  } catch (e) {
+    if (isGuardError(e)) return conflict('invalid_status');
+    throw e;
+  }
   return getDocument(cdb, company, id, now);
 }
 
@@ -547,12 +553,15 @@ export async function voidInvoice(
   if (!cur) return notFound;
   if (cur.kind !== 'invoice') return fail(bad('kind', 'not_an_invoice'));
   if (cur.status === 'void') return conflict('invalid_status');
-  if (cur.paid_cents > 0 || cur.status === 'partial' || cur.status === 'paid') return conflict('has_payments');
+  // A $0 invoice is paid on sending with no payment rows; it can still be voided.
+  const zeroPaid = cur.status === 'paid' && cur.total_cents === 0 && cur.paid_cents === 0;
+  if (!zeroPaid && (cur.paid_cents > 0 || cur.status === 'partial' || cur.status === 'paid')) return conflict('has_payments');
   try {
     await cdb.batch([
       {
         sql: `UPDATE documents SET status = CASE
-             WHEN status IN ('draft', 'sent') AND (SELECT COUNT(*) FROM payments
+             WHEN status = 'paid' AND total_cents <> 0 THEN NULL
+             WHEN status IN ('draft', 'sent', 'paid') AND (SELECT COUNT(*) FROM payments
                WHERE company_id = ?1 AND document_id = ?2 AND removed_at IS NULL) = 0 THEN 'void'
              ELSE NULL END
          WHERE company_id = ?1 AND id = ?2`,

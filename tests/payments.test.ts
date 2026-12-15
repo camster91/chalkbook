@@ -256,11 +256,12 @@ describe('deposits', () => {
 });
 
 describe('payment lines in a fresh invoice', () => {
-  it('a payment on a zero balance invoice is refused', async () => {
+  it('a payment on a zero balance invoice is refused (a $0 invoice is paid when sent)', async () => {
     const s = await signUp();
     const client = await newClient(s.cookie);
     const doc = await sentInvoice(s.cookie, client.id, { lines: [line(0)] });
-    expect((await pay(s.cookie, doc.id, 1)).body).toEqual({ error: 'over_balance' });
+    expect(doc.status).toBe('paid');
+    expect((await pay(s.cookie, doc.id, 1)).body).toEqual({ error: 'invalid_status' });
   });
 });
 

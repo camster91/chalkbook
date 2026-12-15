@@ -83,6 +83,99 @@ describe('tax on documents', () => {
   });
 });
 
+describe('tax is worked out again on send, convert and edit', () => {
+  const register = (cookie: string, from: string) =>
+    api('/api/company', post({ gstRegistered: true, gstRegisteredFrom: from }, cookie, 'PATCH'));
+
+  it('blocked by must_register, then registered: send charges tax', async () => {
+    const { cookie } = await signUp({ gstRegistered: false });
+    const client = await newClient(cookie);
+    await sentInvoice(cookie, client.id, { issueDate: '2026-02-01', lines: [line(2_000_000)] });
+    const { body: x } = await newDoc(cookie, client.id, { issueDate: '2026-02-10', lines: [line(900_000)] });
+    const { body: y } = await newDoc(cookie, client.id, { issueDate: '2026-02-11', lines: [line(900_000)] });
+    expect((await api(`/api/documents/${x.id}/send`, act(cookie))).status).toBe(200);
+    expect(y.taxCents).toBe(0);
+    const blocked = await api(`/api/documents/${y.id}/send`, act(cookie));
+    expect(blocked.status).toBe(422);
+    expect((await register(cookie, '2026-02-11')).status).toBe(200);
+    const res = await api(`/api/documents/${y.id}/send`, act(cookie));
+    expect(res.status).toBe(200);
+    expect(await j(res)).toMatchObject({ status: 'sent', taxLabel: 'HST', taxBp: 1300, subtotalCents: 900_000, taxCents: 117_000, totalCents: 1_017_000 });
+    expect((await j(await api(`/api/documents/${y.id}`, get(cookie)))).taxCents).toBe(117_000);
+  });
+
+  it('a draft made while registered goes out untaxed once registration is turned off', async () => {
+    const { cookie } = await signUp();
+    const client = await newClient(cookie);
+    const { body: doc } = await newDoc(cookie, client.id);
+    expect(doc.taxCents).toBe(1300);
+    expect((await api('/api/company', post({ gstRegistered: false }, cookie, 'PATCH'))).status).toBe(200);
+    const sent = await j(await api(`/api/documents/${doc.id}/send`, act(cookie)));
+    expect(sent).toMatchObject({ status: 'sent', taxBp: 0, taxCents: 0, taxLabel: '', totalCents: 10000 });
+  });
+
+  it('the send audit row records the new tax figures', async () => {
+    const { cookie, companyId } = await signUp({ gstRegistered: false });
+    const client = await newClient(cookie);
+    const { body: doc } = await newDoc(cookie, client.id);
+    await register(cookie, '2026-01-01');
+    await api(`/api/documents/${doc.id}/send`, act(cookie));
+    const send = (await auditRows(companyId, 'document')).find((r) => r.action === 'send')!;
+    expect(JSON.parse(send.after_json)).toMatchObject({ status: 'sent', taxCents: 1300, totalCents: 11300 });
+  });
+
+  it('convert taxes the invoice by its own date: across the registration date', async () => {
+    const { cookie } = await signUp({ gstRegisteredFrom: '2026-03-01' });
+    const client = await newClient(cookie);
+    const { body: q } = await newDoc(cookie, client.id, { kind: 'quote', issueDate: '2026-02-01' });
+    expect(q.taxCents).toBe(0);
+    const inv = await j(await api(`/api/documents/${q.id}/convert`, act(cookie)));
+    expect(inv).toMatchObject({ kind: 'invoice', taxBp: 1300, taxCents: 1300, totalCents: 11300 });
+  });
+
+  it('convert taxes the invoice by its own date: across a rate change', async () => {
+    const { cookie } = await signUp({ gstRegisteredFrom: '2020-01-01' });
+    const client = await newClient(cookie);
+    const job = await newJob(cookie, client.id, { province: 'NS' });
+    const { body: q } = await newDoc(cookie, client.id, { kind: 'quote', jobId: job.id, issueDate: '2025-03-31' });
+    expect(q.taxBp).toBe(1500);
+    const inv = await j(await api(`/api/documents/${q.id}/convert`, act(cookie)));
+    expect(inv).toMatchObject({ taxBp: 1400, taxCents: 1400 });
+  });
+
+  it('PATCH moving issueDate across the registration date turns tax on and off', async () => {
+    const { cookie } = await signUp({ gstRegisteredFrom: '2026-03-01' });
+    const client = await newClient(cookie);
+    const { body: doc } = await newDoc(cookie, client.id, { issueDate: '2026-02-15' });
+    expect(doc.taxCents).toBe(0);
+    const on = await j(await api(`/api/documents/${doc.id}`, patch({ issueDate: '2026-03-01' }, cookie)));
+    expect(on).toMatchObject({ taxBp: 1300, taxCents: 1300, totalCents: 11300 });
+    const off = await j(await api(`/api/documents/${doc.id}`, patch({ issueDate: '2026-02-28' }, cookie)));
+    expect(off).toMatchObject({ taxBp: 0, taxCents: 0, totalCents: 10000 });
+  });
+});
+
+describe('a $0 invoice', () => {
+  it('is paid as soon as it is sent, and can still be voided', async () => {
+    const { cookie } = await signUp();
+    const client = await newClient(cookie);
+    const { body: doc } = await newDoc(cookie, client.id, { issueDate: '2026-01-01', lines: [line(0)] });
+    expect(doc.totalCents).toBe(0);
+    const sent = await j(await api(`/api/documents/${doc.id}/send`, act(cookie)));
+    expect(sent).toMatchObject({ status: 'paid', displayStatus: 'Paid', balanceCents: 0 });
+    const voided = await api(`/api/documents/${doc.id}/void`, act(cookie));
+    expect(voided.status).toBe(200);
+    expect(await j(voided)).toMatchObject({ status: 'void' });
+  });
+
+  it('a $0 quote is only sent', async () => {
+    const { cookie } = await signUp();
+    const client = await newClient(cookie);
+    const { body: q } = await newDoc(cookie, client.id, { kind: 'quote', lines: [line(0)] });
+    expect((await j(await api(`/api/documents/${q.id}/send`, act(cookie)))).status).toBe('sent');
+  });
+});
+
 describe('client and job checks', () => {
   it('rejects a job that belongs to a different client', async () => {
     const { cookie } = await signUp();
