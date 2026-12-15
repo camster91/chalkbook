@@ -365,6 +365,45 @@ describe('isolation', () => {
     expect((await tool(b.p, 'get_document', { documentId: bDoc.id })).data.paid).toBe('0.00');
   });
 
+  it("another company's ids inside a write to one's own record are refused and change nothing", async () => {
+    const a = await setup();
+    const b = await setup();
+    const bSub = (await tool(b.p, 'create_contact', { name: 'B Sub', type: 'sub' })).data;
+    const bJob = (await tool(b.p, 'create_job', { name: 'B job', clientId: b.client.id })).data;
+    const bDoc = await sentInvoice(b.p, b.client.id);
+    const aJob = (await tool(a.p, 'create_job', { name: 'A job', clientId: a.client.id })).data;
+    const aDoc = await invoice(a.p, a.client.id);
+    const aExp = (await tool(a.p, 'create_expense', expense())).data;
+    const aDep = (await tool(a.p, 'create_deposit', { clientId: a.client.id, amount: '5.00', receivedDate: '2026-06-01', method: 'cash' })).data;
+    const snap = async () =>
+      JSON.stringify(
+        await Promise.all([
+          env.DB.prepare(`SELECT * FROM jobs WHERE id = ?1`).bind(aJob.id).first(),
+          env.DB.prepare(`SELECT * FROM documents WHERE id = ?1`).bind(aDoc.id).first(),
+          env.DB.prepare(`SELECT * FROM expenses WHERE id = ?1`).bind(aExp.id).first(),
+          env.DB.prepare(`SELECT * FROM deposits WHERE id = ?1`).bind(aDep.id).first(),
+          env.DB.prepare(`SELECT * FROM documents WHERE id = ?1`).bind(bDoc.id).first(),
+          env.DB.prepare(`SELECT COUNT(*) AS n FROM payments`).first(),
+          env.DB.prepare(`SELECT COUNT(*) AS n FROM expenses`).first(),
+        ]),
+      );
+    const before = await snap();
+    const calls: [string, Record<string, unknown>][] = [
+      ['create_expense', expense({ paidToContactId: bSub.id, confirmDuplicate: true })],
+      ['update_expense', { expenseId: aExp.id, paidToContactId: bSub.id }],
+      ['update_job', { jobId: aJob.id, clientId: b.client.id }],
+      ['update_document', { documentId: aDoc.id, clientId: b.client.id }],
+      ['update_document', { documentId: aDoc.id, jobId: bJob.id }],
+      ['apply_deposit', { depositId: aDep.id, invoiceId: bDoc.id }],
+    ];
+    for (const [name, args] of calls) {
+      const r = await tool(a.p, name, args);
+      expect(r.isError, name).toBe(true);
+      expect(['not_found', 'invalid_input', 'invalid'], `${name} ${r.text}`).toContain(r.data.error);
+    }
+    expect(await snap()).toBe(before);
+  });
+
   it('props naming a company the user does not belong to fail with unauthorized', async () => {
     const a = await setup();
     const b = await setup();
