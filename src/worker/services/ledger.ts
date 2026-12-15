@@ -1,5 +1,6 @@
 // Pieces shared by documents, payments and deposits: money and date checks, the payment shape,
 // and the one statement that sets an invoice's status from its payments.
+import { MAX_AMOUNT_CENTS } from '../../shared/limits';
 import { bad, type Fail } from '../company-fields';
 import type { CompanyRow } from '../company';
 import type { CompanyDb } from '../tenant';
@@ -17,9 +18,9 @@ export function checkDate(v: unknown, field: string): string | Fail {
   return v;
 }
 
-// $10 million: the most one invoice, payment, deposit or expense can be. Keeps the pre-tax income
-// sums (income.ts) inside SQLite's 64-bit integers.
-export const MAX_AMOUNT_CENTS = 1_000_000_000;
+// $10 million (src/shared/limits.ts). Keeps the pre-tax income sums (income.ts) inside SQLite's
+// 64-bit integers.
+export { MAX_AMOUNT_CENTS };
 
 export function checkAmount(v: unknown, field = 'amountCents'): number | Fail {
   if (typeof v !== 'number' || !Number.isSafeInteger(v) || v <= 0) return bad(field);

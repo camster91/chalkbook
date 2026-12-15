@@ -289,3 +289,16 @@ describe('moving from one invoice to another', () => {
     expect(screen.queryByText(/payment was removed/)).toBeNull();
   });
 });
+
+describe('very large amounts in the editor', () => {
+  it('says the amounts are too large instead of crashing', async () => {
+    render(
+      <MemoryRouter>
+        <DocumentEditor open kind="invoice" onClose={() => {}} />
+      </MemoryRouter>,
+    );
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '9999999' } });
+    fireEvent.change(screen.getByLabelText('Unit price'), { target: { value: '999999999999' } });
+    expect(screen.getByText('These amounts are too large.')).toBeTruthy();
+  });
+});

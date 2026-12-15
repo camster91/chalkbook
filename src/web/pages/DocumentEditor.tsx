@@ -1,3 +1,4 @@
+import { MAX_AMOUNT_CENTS } from '../../shared/limits';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { GST_ONLY_NOTICE } from '../../shared/notices';
@@ -130,10 +131,13 @@ function EditorForm({
     clientJobs.find((j) => j.id === jobId)?.province ?? allClients.find((c) => c.id === clientId)?.province ?? company?.province ?? '';
 
   // Display only: each line rounded half up, summed. The saved figures always come from the server.
-  const estimate = lines.reduce((sum, l) => {
+  // Past $10 million (the server's limit) it says so instead of showing a number.
+  const estimate = lines.reduce<number | null>((sum, l) => {
     const q = parseDecimal(l.qty, 2);
     const u = parseDollars(l.price);
-    return q && u !== null ? sum + Math.floor((q * u + 50) / 100) : sum;
+    if (sum === null || !q || u === null) return sum;
+    const next = sum + Math.floor((q * u + 50) / 100);
+    return Number.isSafeInteger(q * u) && next <= MAX_AMOUNT_CENTS ? next : null;
   }, 0);
 
   // Tax and the total as the server would work them out, asked for once typing pauses.
@@ -338,7 +342,11 @@ function EditorForm({
             <b>Subtotal · CAD</b>
             <small>Choose a client and fill in each line to see the tax and total.</small>
           </div>
-          <output className="sp-push sp-heading sp-num">{formatCents(estimate)}</output>
+          {estimate === null ? (
+            <output className="sp-push">These amounts are too large.</output>
+          ) : (
+            <output className="sp-push sp-heading sp-num">{formatCents(estimate)}</output>
+          )}
         </div>
       )}
       {problem && (
