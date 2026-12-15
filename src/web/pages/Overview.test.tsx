@@ -108,3 +108,26 @@ describe('Overview', () => {
     expect(screen.getByRole('link', { name: 'View all' }).getAttribute('href')).toBe('/invoices');
   });
 });
+
+describe('Overview when one request fails', () => {
+  function failing(failPath: string, started = { client: true, invoice: true, expense: true }) {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.startsWith(failPath)) return new Response(JSON.stringify({ error: 'x' }), { status: 500, headers: { 'content-type': 'application/json' } });
+      const path = url.split('?')[0];
+      const body = path === '/api/overview' ? { ...base, started } : path === '/api/cashflow' ? [] : [];
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    }));
+  }
+
+  it('a failed part-paid list shows Try again on the Invoices card, not a skeleton forever', async () => {
+    failing('/api/documents?kind=invoice&displayStatus=Part%20paid');
+    renderIt();
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Try again' }).length).toBeGreaterThan(0));
+  });
+
+  it('a failed AI connections list still shows Get started', async () => {
+    failing('/api/connections', { client: false, invoice: false, expense: false });
+    renderIt();
+    await waitFor(() => expect(screen.getByText(/Get started/)).toBeTruthy());
+  });
+});

@@ -258,7 +258,9 @@ export function Overview({ companyName }: { companyName: string }) {
         </div>
       )}
 
-      {o?.started && connections.data && <GetStarted started={o.started} connected={connections.data.length > 0} />}
+      {o?.started && (connections.data || connections.error) && (
+        <GetStarted started={o.started} connected={(connections.data?.length ?? 0) > 0} />
+      )}
 
       <div className="stats">
         <section className="card hero sp-art" aria-label="Owed to you">
@@ -323,12 +325,13 @@ export function Overview({ companyName }: { companyName: string }) {
           <div className="total">
             {o ? formatCents(o.owedToYouCents) : '…'} <span className="muted">outstanding</span>
           </div>
-          {overdue.error || pending.error ? (
+          {overdue.error || pending.error || partPaid.error ? (
             <Problem
-              text={overdue.error || pending.error}
+              text={overdue.error || pending.error || partPaid.error}
               retry={() => {
-                overdue.retry();
-                pending.retry();
+                if (overdue.error) overdue.retry();
+                if (pending.error) pending.retry();
+                if (partPaid.error) partPaid.retry();
               }}
             />
           ) : urgent === null ? (
