@@ -4,12 +4,10 @@ import { APP_NAME } from '../../shared/brand';
 import { BOOKS_START_NOTICE, CHECK_NOTICE, GST_ONLY_NOTICE } from '../../shared/notices';
 import { todayFor, useCompany } from '../company';
 import { Badge } from '../components/Badge';
-import { BarChart, type MonthTotals } from '../components/BarChart';
 import { EmptyState } from '../components/EmptyState';
 import { Field } from '../components/Field';
 import { Icon } from '../components/Icon';
 import { Notice } from '../components/Notice';
-import { Segment } from '../components/Segment';
 import { longDate } from '../dates';
 import { Problem, useLoad, useTitle } from '../hooks';
 import { formatCents } from '../money';
@@ -17,20 +15,19 @@ import { isGstOnly } from '../provinces';
 import { formatDecimal } from '../types';
 import { Tabs } from './Invoices';
 
-type Tab = 'cashflow' | 'hst' | 'mileage' | 'subs' | 'pack';
+type Tab = 'hst' | 'year';
 const TABS: [Tab, string][] = [
-  ['cashflow', 'Cash flow'],
   ['hst', 'GST/HST'],
-  ['mileage', 'Mileage'],
-  ['subs', 'Subcontractors'],
-  ['pack', 'Bookkeeper pack'],
+  ['year', 'Year end'],
 ];
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+// Two reports: GST/HST for a filing period, and the year end. Each carries the bookkeeper pack
+// for the same dates. Cash flow lives on the Overview.
 export function Reports() {
   const [params, setParams] = useSearchParams();
-  const tab = (TABS.find(([t]) => t === params.get('tab'))?.[0] ?? 'cashflow') as Tab;
+  const tab: Tab = params.get('tab') === 'year' ? 'year' : 'hst';
   useTitle(TABS.find(([t]) => t === tab)![1], APP_NAME);
   return (
     <>
@@ -40,41 +37,35 @@ export function Reports() {
           <p className="muted">Your numbers, worked out from what you have entered.</p>
         </div>
       </div>
-      <Tabs tabs={TABS} value={tab} label="Report" onChange={(t) => setParams(t === 'cashflow' ? {} : { tab: t }, { replace: true })} />
+      <Tabs tabs={TABS} value={tab} label="Report" onChange={(t) => setParams(t === 'hst' ? {} : { tab: t }, { replace: true })} />
       <div id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`} className="panel">
-        {tab === 'cashflow' && <CashFlow />}
-        {tab === 'hst' && <HstSummary />}
-        {tab === 'mileage' && <Mileage />}
-        {tab === 'subs' && <Subs />}
-        {tab === 'pack' && <Pack />}
+        {tab === 'hst' ? <HstSummary /> : <YearEnd />}
       </div>
     </>
   );
 }
 
-function CashFlow() {
-  const [months, setMonths] = useState<3 | 6 | 12>(6);
-  const data = useLoad<MonthTotals[]>(`/api/cashflow?months=${months}`);
+/** The bookkeeper pack for one date range. */
+function PackLink({ from, to }: { from: string; to: string }) {
   return (
-    <section className="card" aria-labelledby="cf-title">
-      <div className="card-head">
-        <h2 id="cf-title">Cash flow</h2>
-        <span className="sp-push">
-          <Segment
-            label="Months shown"
-            options={[
-              [3, '3 months'],
-              [6, '6 months'],
-              [12, '12 months'],
-            ]}
-            value={months}
-            onChange={setMonths}
-          />
-        </span>
-      </div>
-      <p className="muted small">Money in is payments by the date paid; money out is expenses by their date.</p>
-      {data.error ? <Problem text={data.error} retry={data.retry} /> : !data.data ? <div className="sp-skeleton" /> : <BarChart months={data.data} />}
-    </section>
+    <div className="sp-panel">
+      <p className="small" style={{ lineHeight: 1.6, marginBottom: 10 }}>
+        One zip for your bookkeeper: invoices, payments, deposits, expenses, trips, subcontractor totals and the GST/HST summary as plain
+        CSV files, the receipt photos, and a README that explains every column.
+      </p>
+      <a className="sp-button sp-secondary" href={`/api/export/pack?from=${from}&to=${to}`} download>
+        <Icon name="download" />
+        Download bookkeeper pack
+      </a>
+    </div>
+  );
+}
+
+function BooksStartNotice() {
+  return (
+    <Notice tone="warning">
+      {BOOKS_START_NOTICE} <Link to="/settings">Change when your books start</Link>
+    </Notice>
   );
 }
 
@@ -114,6 +105,33 @@ function DateRange({ from, to, setFrom, setTo }: { from: string; to: string; set
 
 const rangeLabel = (from: string, to: string) => `${longDate(from)} to ${longDate(to)}`;
 
+interface SmallSupplier {
+  lastFourQuartersCents: number;
+  status: 'under' | 'near' | 'over_quarter' | 'over_four_quarters';
+}
+
+// Not registered: nothing to file; say how far sales are from $30,000.
+function Unregistered() {
+  const o = useLoad<{ smallSupplier?: SmallSupplier }>('/api/overview');
+  const ss = o.data?.smallSupplier;
+  const left = ss ? 3_000_000 - ss.lastFourQuartersCents : null;
+  return (
+    <Notice tone="info">
+      You are not registered for GST/HST, so there is nothing to file.
+      {ss && (
+        <>
+          {' '}
+          Sales in the last four quarters: {formatCents(ss.lastFourQuartersCents)}.{' '}
+          {left !== null && left > 0
+            ? `${formatCents(left)} left before you must register.`
+            : 'You have passed $30,000 and must register. '}
+          {left !== null && left <= 0 && <Link to="/settings#gst">Turn on GST/HST in Settings</Link>}
+        </>
+      )}
+    </Notice>
+  );
+}
+
 function HstSummary() {
   const company = useCompany();
   const today = todayFor(company);
@@ -131,12 +149,10 @@ function HstSummary() {
 
   return (
     <div className="sp-stack" style={{ '--gap': '18px' } as CSSProperties}>
-      {periods.data && list.length === 0 && (
-        <Notice tone="info">
-          {company?.gstRegistered === false
-            ? 'You are not registered for GST/HST, so there is nothing to file. You can still look at any dates.'
-            : 'No filing period has started yet. You can look at any dates.'}
-        </Notice>
+      {company?.gstRegistered === false ? (
+        <Unregistered />
+      ) : (
+        periods.data && list.length === 0 && <Notice tone="info">No filing period has started yet. You can look at any dates.</Notice>
       )}
       {periods.error && <Problem text={periods.error} retry={periods.retry} />}
       <div style={{ maxWidth: 460 }}>
@@ -201,170 +217,147 @@ function HstSummary() {
               <Link to="/to-confirm">Check {s.unconfirmedCount === 1 ? 'it' : 'them'}</Link>
             </Notice>
           )}
-          {s?.beforeBooksStart && <Notice tone="warning">{BOOKS_START_NOTICE}</Notice>}
+          {s?.beforeBooksStart && <BooksStartNotice />}
           {company && isGstOnly(company.province) && <Notice tone="warning">{GST_ONLY_NOTICE}</Notice>}
           <Notice tone="info">{CHECK_NOTICE}</Notice>
+          {range && <PackLink from={range.from} to={range.to} />}
         </div>
       </section>
     </div>
   );
 }
 
-interface TripSummary {
+interface YearReport {
   year: number;
-  kmTenths: number;
-  valueCents: number;
-  rateYear: number;
-  firstCents: number;
-  afterCents: number;
+  from: string;
+  to: string;
+  incomeCents: number;
+  taxCollectedCents: number;
+  expensesCents: number;
+  profitCents: number;
+  mileage: { year: number; kmTenths: number; valueCents: number; rateYear: number; firstCents: number; afterCents: number };
+  subs: { contactId: string; name: string; totalCents: number; totalExTaxCents: number; needsSlip: boolean }[];
+  unconfirmedCount: number;
+  beforeBooksStart: boolean;
 }
 
-function YearSelect({ year, setYear, id }: { year: number; setYear: (y: number) => void; id: string }) {
+function YearEnd() {
   const company = useCompany();
   const thisYear = Number(todayFor(company).slice(0, 4));
-  return (
-    <div className="sp-field" style={{ maxWidth: 200 }}>
-      <label htmlFor={id}>Year</label>
-      <select id={id} className="sp-input" value={year} onChange={(e) => setYear(Number(e.target.value))}>
-        {[thisYear, thisYear - 1, thisYear - 2].map((y) => (
-          <option key={y} value={y}>
-            {y}
-          </option>
-        ))}
-      </select>
-    </div>
-  );
-}
-
-function Mileage() {
-  const company = useCompany();
-  const [year, setYear] = useState(Number(todayFor(company).slice(0, 4)));
-  const s = useLoad<TripSummary>(`/api/trips/summary?year=${year}`);
-  const d = s.data?.year === year ? s.data : null;
+  const [year, setYear] = useState(thisYear);
+  const r = useLoad<YearReport>(`/api/reports/year?year=${year}`);
+  const d = r.data?.year === year ? r.data : null;
   return (
     <div className="sp-stack" style={{ '--gap': '18px' } as CSSProperties}>
-      <YearSelect year={year} setYear={setYear} id="mileage-year" />
-      <section className="card" aria-labelledby="mi-title">
-        <h2 id="mi-title" className="card-title">
-          Mileage in {year}
-        </h2>
-        {s.error ? (
-          <Problem text={s.error} retry={s.retry} />
-        ) : !d ? (
-          <div className="sp-skeleton" />
-        ) : (
-          <>
+      <div className="sp-field" style={{ maxWidth: 200 }}>
+        <label htmlFor="year-pick">Year</label>
+        <select id="year-pick" className="sp-input" value={year} onChange={(e) => setYear(Number(e.target.value))}>
+          {[thisYear, thisYear - 1, thisYear - 2].map((y) => (
+            <option key={y} value={y}>
+              {y}
+            </option>
+          ))}
+        </select>
+      </div>
+      {r.error ? (
+        <Problem text={r.error} retry={r.retry} />
+      ) : !d ? (
+        <div className="sp-skeleton" />
+      ) : (
+        <>
+          <section className="card" aria-labelledby="year-title">
+            <h2 id="year-title" className="card-title">
+              January to December {year}
+            </h2>
+            <p className="muted small">Before GST/HST. Income is what clients paid you in the year.</p>
+            <dl className="totals" style={{ marginTop: 12 }}>
+              <div>
+                <dt>Income before tax</dt>
+                <dd className="sp-num">{formatCents(d.incomeCents)}</dd>
+              </div>
+              <div>
+                <dt>Expenses before tax</dt>
+                <dd className="sp-num">{formatCents(d.expensesCents)}</dd>
+              </div>
+              <div className="grand">
+                <dt>{d.profitCents < 0 ? 'Loss' : 'Profit'}</dt>
+                <dd className="sp-num">{formatCents(Math.abs(d.profitCents))}</dd>
+              </div>
+              <div>
+                <dt>GST/HST collected (not yours to keep)</dt>
+                <dd className="sp-num">{formatCents(d.taxCollectedCents)}</dd>
+              </div>
+            </dl>
+          </section>
+
+          <section className="card" aria-labelledby="mi-title">
+            <h2 id="mi-title" className="card-title">
+              Mileage
+            </h2>
             <dl className="totals" style={{ marginTop: 12 }}>
               <div>
                 <dt>Distance for work</dt>
-                <dd className="sp-num">{formatDecimal(d.kmTenths, 1)} km</dd>
+                <dd className="sp-num">{formatDecimal(d.mileage.kmTenths, 1)} km</dd>
               </div>
               <div className="grand">
                 <dt>Value at CRA per-km rates</dt>
-                <dd className="sp-num">{formatCents(d.valueCents)}</dd>
+                <dd className="sp-num">{formatCents(d.mileage.valueCents)}</dd>
               </div>
             </dl>
             <p className="muted small" style={{ marginTop: 12 }}>
-              {d.firstCents}¢ a km for the first 5,000 km, then {d.afterCents}¢
-              {d.rateYear !== d.year ? ` (the ${d.rateYear} rates; ${d.year} rates are not out yet)` : ''}. Trips are logged under{' '}
+              What driving your own vehicle for work is worth at CRA rates: {d.mileage.firstCents}¢ a km for the first 5,000 km, then{' '}
+              {d.mileage.afterCents}¢
+              {d.mileage.rateYear !== d.mileage.year ? ` (the ${d.mileage.rateYear} rates; ${d.mileage.year} rates are not out yet)` : ''}. Your
+              bookkeeper can tell you whether to claim it or pay it back to yourself. Trips are logged under{' '}
               <Link to="/expenses?tab=trips">Expenses</Link>.
             </p>
-          </>
-        )}
-      </section>
-    </div>
-  );
-}
+          </section>
 
-interface SubTotal {
-  contactId: string;
-  name: string;
-  totalCents: number;
-  totalExTaxCents: number;
-  needsSlip: boolean;
-}
-
-function Subs() {
-  const company = useCompany();
-  const [year, setYear] = useState(Number(todayFor(company).slice(0, 4)));
-  const rows = useLoad<SubTotal[]>(`/api/reports/subs?year=${year}`);
-  return (
-    <div className="sp-stack" style={{ '--gap': '18px' } as CSSProperties}>
-      <YearSelect year={year} setYear={setYear} id="subs-year" />
-      <section className="card" aria-labelledby="subs-title">
-        <h2 id="subs-title" className="card-title">
-          Paid to subcontractors in {year}
-        </h2>
-        <p className="muted small">A T5018 slip is needed for anyone paid more than $500 before GST/HST in the year.</p>
-        {rows.error ? (
-          <Problem text={rows.error} retry={rows.retry} />
-        ) : !rows.data ? (
-          <div className="sp-skeleton" />
-        ) : rows.data.length === 0 ? (
-          <EmptyState>Nothing paid to subcontractors in {year}.</EmptyState>
-        ) : (
-          <div className="sp-scroll" role="region" aria-label="Subcontractor totals" tabIndex={0} style={{ marginTop: 16 }}>
-            <table className="sp-table">
-              <thead>
-                <tr>
-                  <th scope="col">Subcontractor</th>
-                  <th scope="col" className="sp-num">Before GST/HST</th>
-                  <th scope="col" className="sp-num">Total paid</th>
-                  <th scope="col">T5018 slip</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.data.map((r) => (
-                  <tr key={r.contactId}>
-                    <th scope="row">
-                      <Link to={`/clients/${r.contactId}`}>{r.name}</Link>
-                    </th>
-                    <td className="sp-num">{formatCents(r.totalExTaxCents)}</td>
-                    <td className="sp-num">{formatCents(r.totalCents)}</td>
-                    <td>{r.needsSlip ? <Badge label="Slip needed" tone="warning" icon="triangle-alert" /> : <Badge label="Not needed" />}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-    </div>
-  );
-}
-
-function Pack() {
-  const company = useCompany();
-  const today = todayFor(company);
-  const [from, setFrom] = useState(`${today.slice(0, 4)}-01-01`);
-  const [to, setTo] = useState(today);
-  const ok = DATE.test(from) && DATE.test(to) && from <= to;
-  return (
-    <section className="card" aria-labelledby="pack-title">
-      <h2 id="pack-title" className="card-title">
-        Bookkeeper pack
-      </h2>
-      <p style={{ lineHeight: 1.6, margin: '6px 0 16px' }}>
-        One zip file for your bookkeeper: invoices, payments, deposits, expenses, trips, subcontractor totals and the GST/HST summary as
-        plain CSV files, the receipt photos, and a README that explains every column.
-      </p>
-      <div className="sp-stack" style={{ '--gap': '16px' } as CSSProperties}>
-        <DateRange from={from} to={to} setFrom={setFrom} setTo={setTo} />
-        <Notice tone="info">{CHECK_NOTICE}</Notice>
-        <div>
-          {ok ? (
-            <a className="sp-button" href={`/api/export/pack?from=${from}&to=${to}`} download>
-              <Icon name="download" />
-              Download pack
-            </a>
-          ) : (
-            <button type="button" className="sp-button" disabled>
-              <Icon name="download" />
-              Download pack
-            </button>
+          <section className="card" aria-labelledby="subs-title">
+            <h2 id="subs-title" className="card-title">
+              Paid to subcontractors
+            </h2>
+            <p className="muted small">A T5018 slip is needed for anyone paid more than $500 before GST/HST in the year.</p>
+            {d.subs.length === 0 ? (
+              <EmptyState>Nothing paid to subcontractors in {year}.</EmptyState>
+            ) : (
+              <div className="sp-scroll" role="region" aria-label="Subcontractor totals" tabIndex={0} style={{ marginTop: 16 }}>
+                <table className="sp-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Subcontractor</th>
+                      <th scope="col" className="sp-num">Before GST/HST</th>
+                      <th scope="col" className="sp-num">Total paid</th>
+                      <th scope="col">T5018 slip</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {d.subs.map((x) => (
+                      <tr key={x.contactId}>
+                        <th scope="row">
+                          <Link to={`/clients/${x.contactId}`}>{x.name}</Link>
+                        </th>
+                        <td className="sp-num">{formatCents(x.totalExTaxCents)}</td>
+                        <td className="sp-num">{formatCents(x.totalCents)}</td>
+                        <td>{x.needsSlip ? <Badge label="Slip needed" tone="warning" icon="triangle-alert" /> : <Badge label="Not needed" />}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+          {d.unconfirmedCount > 0 && (
+            <Notice tone="info">
+              {d.unconfirmedCount === 1 ? '1 entry added by AI is not checked yet. ' : `${d.unconfirmedCount} entries added by AI are not checked yet. `}
+              <Link to="/to-confirm">Check {d.unconfirmedCount === 1 ? 'it' : 'them'}</Link>
+            </Notice>
           )}
-        </div>
-      </div>
-    </section>
+          {d.beforeBooksStart && <BooksStartNotice />}
+          <Notice tone="info">{CHECK_NOTICE}</Notice>
+          <PackLink from={d.from} to={d.to} />
+        </>
+      )}
+    </div>
   );
 }

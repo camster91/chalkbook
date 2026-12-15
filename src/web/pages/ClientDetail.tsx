@@ -174,7 +174,7 @@ function PaidToSub({ id }: { id: string }) {
         Payments to this subcontractor
       </h2>
       <p className="muted small">
-        Expenses with this subcontractor as “Paid to”. Yearly totals and T5018 slips are under <Link to="/reports?tab=subs">Reports</Link>.
+        Expenses with this subcontractor as “Paid to”. Yearly totals and T5018 slips are under <Link to="/reports?tab=year">Reports</Link>.
       </p>
       {expenses.error ? (
         <Problem text={expenses.error} retry={expenses.retry} />
