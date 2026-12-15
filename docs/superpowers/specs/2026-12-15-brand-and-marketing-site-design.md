@@ -34,6 +34,14 @@ trades and studio owners to sign up. Success: an owner lands on chalkbook.ca, un
 - Claude / ChatGPT section (run the books from a chat; AI entries wait for your OK).
 - What it does / doesn't do; short FAQ (free? data in Canada? who files?); footer with Privacy, Terms.
 
+## Decisions after the mockup (2026-12-15)
+- Logo: **A · Tally marks** (rounded pine tile #008364, four white strokes, gold #fac55a diagonal).
+  Wordmark: "chalkbook", lowercase, DM Sans 700, tight tracking. Source: docs/design/chalkbook-logo-directions.dc.html.
+- Home page copy and layout: docs/design/chalkbook-home-mockup.dc.html.
+- Serving (my call): the home page is a static HTML page with no script, built by Vite as a second
+  entry. The worker serves it at `/` when there is no `cb_session` cookie; with the cookie, `/`
+  is the app as today. Light theme only for the home page.
+
 ## Process
 Mockups first on a Design canvas: 2–3 logo directions + the site. Cameron picks, then
 agents build it into the repo and push (auto-deploys).

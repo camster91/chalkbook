@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Chalkbook home page</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#006b53}a:hover{color:#003e36}
+</style>
+</helmet>
+<div style="font-family: 'DM Sans', system-ui, sans-serif; color: #132e29; background: #f7f8f4">
+
+<!-- Nav -->
+<header style="border-bottom: 1px solid #e1e7e1; background: #f7f8f4">
+<nav aria-label="Main" style="max-width: 1200px; margin: 0 auto; padding: 16px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px">
+<a href="#top" style="display: flex; align-items: center; gap: 10px; text-decoration: none; color: #132e29; margin-right: auto">
+<svg width="34" height="34" viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="12" fill="#008364"/><g stroke="#ffffff" stroke-width="3.5" stroke-linecap="round"><path d="M14 13v22M20 13v22M26 13v22M32 13v22"/></g><path d="M10 31L38 17" stroke="#fac55a" stroke-width="3.5" stroke-linecap="round"/></svg>
+<span style="font-size: 24px; font-weight: 700; letter-spacing: -0.03em">chalkbook</span>
+</a>
+<a href="#how" style="font-size: 16px; font-weight: 500; color: #40564d; text-decoration: none; padding: 12px 0">How it works</a>
+<a href="#ai" style="font-size: 16px; font-weight: 500; color: #40564d; text-decoration: none; padding: 12px 0">Claude &amp; ChatGPT</a>
+<a href="#faq" style="font-size: 16px; font-weight: 500; color: #40564d; text-decoration: none; padding: 12px 0">FAQ</a>
+<a href="/signin" style="font-size: 16px; font-weight: 700; color: #006b53; text-decoration: none; padding: 12px 0">Sign in</a>
+<a href="/signin" style="font-size: 16px; font-weight: 700; color: #ffffff; background: #006b53; text-decoration: none; padding: 12px 20px; border-radius: 10px">Start free</a>
+</nav>
+</header>
+
+<!-- Hero -->
+<section id="top" style="max-width: 1200px; margin: 0 auto; padding: 72px 24px 56px; display: flex; flex-wrap: wrap; gap: 48px; align-items: center">
+<div style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 22px">
+<p style="margin: 0; font-size: 14px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #006b53">Free · Made for Canada</p>
+<h1 style="margin: 0; font-size: 56px; line-height: 1.04; letter-spacing: -0.03em">Free bookkeeping for Canadian trades and studios.</h1>
+<p style="margin: 0; font-size: 22px; line-height: 1.4; color: #30483e; font-weight: 500">Does your HST. Works with Claude.</p>
+<p style="margin: 0; font-size: 17px; line-height: 1.55; color: #40564d; max-width: 520px">Send invoices, snap receipts and track jobs. Chalkbook works out the GST/HST on every line, so at filing time the numbers are already there.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 12px; padding-top: 6px">
+<a href="/signin" style="font-size: 17px; font-weight: 700; color: #ffffff; background: #006b53; text-decoration: none; padding: 15px 26px; border-radius: 12px">Start free</a>
+<a href="#how" style="font-size: 17px; font-weight: 700; color: #006b53; background: #ffffff; border: 1px solid #c9d4ce; text-decoration: none; padding: 14px 24px; border-radius: 12px">See how it works</a>
+</div>
+<p style="margin: 0; font-size: 14px; color: #536960">No card. No trial that runs out.</p>
+</div>
+<div style="flex: 1 1 520px; min-width: 0">
+<img src="/_blob/749d2596c84f1187c54f6557b2785d74" alt="The Chalkbook overview screen: money owed, income and expenses before tax, and a get-started checklist" style="display: block; width: 100%; height: auto; border-radius: 18px; border: 1px solid #e1e7e1; box-shadow: 0 24px 60px -24px rgba(19, 46, 41, 0.35)">
+</div>
+</section>
+
+<!-- Who for -->
+<section style="border-top: 1px solid #e1e7e1; border-bottom: 1px solid #e1e7e1; background: #ffffff">
+<div style="max-width: 1200px; margin: 0 auto; padding: 22px 24px; display: flex; flex-wrap: wrap; gap: 10px 28px; align-items: center; justify-content: center; font-size: 16px; color: #40564d">
+<span style="font-weight: 700; color: #132e29">Built for</span>
+<span>Painters</span><span>Electricians</span><span>Plumbers</span><span>Renovators</span><span>Photographers</span><span>Design studios</span><span>Consultants</span>
+</div>
+</section>
+
+<!-- How it works -->
+<section id="how" style="max-width: 1200px; margin: 0 auto; padding: 88px 24px; display: flex; flex-direction: column; gap: 44px">
+<div style="display: flex; flex-direction: column; gap: 10px; max-width: 640px">
+<h2 style="margin: 0; font-size: 40px; line-height: 1.1; letter-spacing: -0.02em">Three things to do. The tax works itself out.</h2>
+<p style="margin: 0; font-size: 18px; line-height: 1.5; color: #40564d">Set up your company once: province, business number, how often you file.</p>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px">
+<div style="background: #ffffff; border: 1px solid #e1e7e1; border-radius: 18px; padding: 28px; display: flex; flex-direction: column; gap: 12px">
+<span style="width: 40px; height: 40px; border-radius: 12px; background: #dbf5e7; color: #006b53; font-weight: 700; font-size: 18px; display: flex; align-items: center; justify-content: center">1</span>
+<h3 style="margin: 0; font-size: 22px">Send the invoice</h3>
+<p style="margin: 0; font-size: 16px; line-height: 1.5; color: #40564d">Pick the client and job, add lines. The right GST/HST rate for your province goes on by itself.</p>
+</div>
+<div style="background: #ffffff; border: 1px solid #e1e7e1; border-radius: 18px; padding: 28px; display: flex; flex-direction: column; gap: 12px">
+<span style="width: 40px; height: 40px; border-radius: 12px; background: #dbf5e7; color: #006b53; font-weight: 700; font-size: 18px; display: flex; align-items: center; justify-content: center">2</span>
+<h3 style="margin: 0; font-size: 22px">Snap the receipt</h3>
+<p style="margin: 0; font-size: 16px; line-height: 1.5; color: #40564d">Photo, total, tax paid. Chalkbook tracks the tax you can claim back, and what you paid subcontractors for T5018.</p>
+</div>
+<div style="background: #ffffff; border: 1px solid #e1e7e1; border-radius: 18px; padding: 28px; display: flex; flex-direction: column; gap: 12px">
+<span style="width: 40px; height: 40px; border-radius: 12px; background: #dbf5e7; color: #006b53; font-weight: 700; font-size: 18px; display: flex; align-items: center; justify-content: center">3</span>
+<h3 style="margin: 0; font-size: 22px">File with the numbers ready</h3>
+<p style="margin: 0; font-size: 16px; line-height: 1.5; color: #40564d">Your HST report shows each line of the return. You file it with CRA; we just make it quick.</p>
+</div>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
+<img src="/_blob/74e7e7dea9d127bb9c5b7fdd71af812d" alt="New invoice form adding HST 13% to a $1,200 job, total $1,356" style="flex: 3 1 420px; min-width: 0; width: 100%; height: auto; border-radius: 18px; border: 1px solid #e1e7e1">
+<img src="/_blob/dc74481915643506ef8d72546f138c74" alt="Snap receipt form on a phone: total paid, GST/HST paid, category and subcontractor" style="flex: 1 1 220px; min-width: 0; width: 100%; max-width: 320px; height: auto; border-radius: 18px; border: 1px solid #e1e7e1">
+</div>
+</section>
+
+<!-- AI -->
+<section id="ai" style="background: #092e28; color: #ffffff">
+<div style="max-width: 1200px; margin: 0 auto; padding: 88px 24px; display: flex; flex-wrap: wrap; gap: 48px; align-items: center">
+<div style="flex: 1 1 400px; min-width: 0; display: flex; flex-direction: column; gap: 18px">
+<p style="margin: 0; font-size: 14px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #83dbb4">Works with Claude and ChatGPT</p>
+<h2 style="margin: 0; font-size: 40px; line-height: 1.1; letter-spacing: -0.02em">Do your books from a chat.</h2>
+<p style="margin: 0; font-size: 18px; line-height: 1.55; color: #c9d4ce">Connect Chalkbook to Claude or ChatGPT. Tell it what happened today and it adds the invoices, receipts and trips for you.</p>
+<p style="margin: 0; font-size: 18px; line-height: 1.55; color: #c9d4ce">Anything the AI adds waits for your OK. Nothing counts until you confirm it.</p>
+</div>
+<div style="flex: 1 1 440px; min-width: 0; background: #132e29; border: 1px solid #30483e; border-radius: 20px; padding: 24px; display: flex; flex-direction: column; gap: 14px">
+<div style="align-self: flex-end; max-width: 85%; background: #006b53; border-radius: 16px 16px 4px 16px; padding: 14px 16px; font-size: 16px; line-height: 1.45">Add my Home Depot receipt, $84.75, for the Thompson job.</div>
+<div style="align-self: flex-start; max-width: 90%; background: #1e352e; border-radius: 16px 16px 16px 4px; padding: 14px 16px; font-size: 16px; line-height: 1.5; color: #f0f3ee">Added to Chalkbook: Home Depot, Materials, Thompson living room. $75.00 + $9.75 HST. It’s waiting for your OK in <strong>To confirm</strong>.</div>
+<div style="align-self: flex-end; max-width: 85%; background: #006b53; border-radius: 16px 16px 4px 16px; padding: 14px 16px; font-size: 16px; line-height: 1.45">How much HST do I owe this quarter?</div>
+<div style="align-self: flex-start; max-width: 90%; background: #1e352e; border-radius: 16px 16px 16px 4px; padding: 14px 16px; font-size: 16px; line-height: 1.5; color: #f0f3ee">So far: $156.00 collected, $9.75 back on receipts. About <strong>$146.25</strong> to set aside.</div>
+</div>
+</div>
+</section>
+
+<!-- Does / doesn't -->
+<section style="max-width: 1200px; margin: 0 auto; padding: 88px 24px; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px">
+<div style="background: #ffffff; border: 1px solid #e1e7e1; border-radius: 18px; padding: 32px; display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-size: 28px">What it does</h2>
+<ul style="margin: 0; padding-left: 20px; font-size: 17px; line-height: 1.8; color: #30483e">
+<li>Quotes, invoices and deposits, sent by email</li>
+<li>Receipts, mileage and subcontractor payments</li>
+<li>GST/HST for every province, by date</li>
+<li>HST report, year-end summary and T5018 totals</li>
+<li>More than one company under one sign-in</li>
+</ul>
+</div>
+<div style="background: #ffffff; border: 1px solid #e1e7e1; border-radius: 18px; padding: 32px; display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-size: 28px">What it doesn’t (yet)</h2>
+<ul style="margin: 0; padding-left: 20px; font-size: 17px; line-height: 1.8; color: #30483e">
+<li>File your return for you. You file with CRA.</li>
+<li>Run payroll</li>
+<li>Connect to your bank</li>
+<li>Replace your accountant at year end</li>
+</ul>
+</div>
+</section>
+
+<!-- FAQ -->
+<section id="faq" style="max-width: 820px; margin: 0 auto; padding: 0 24px 88px; display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0 0 16px; font-size: 40px; letter-spacing: -0.02em">Questions</h2>
+<details open style="border-top: 1px solid #e1e7e1; padding: 18px 0">
+<summary style="font-size: 19px; font-weight: 700; cursor: pointer; padding: 6px 0">Is it really free?</summary>
+<p style="margin: 10px 0 0; font-size: 17px; line-height: 1.55; color: #40564d">Yes. No card, no trial, no paid tier hiding the useful parts.</p>
+</details>
+<details style="border-top: 1px solid #e1e7e1; padding: 18px 0">
+<summary style="font-size: 19px; font-weight: 700; cursor: pointer; padding: 6px 0">Who files my HST?</summary>
+<p style="margin: 10px 0 0; font-size: 17px; line-height: 1.55; color: #40564d">You do, on CRA’s site. Chalkbook gives you the number for each line.</p>
+</details>
+<details style="border-top: 1px solid #e1e7e1; padding: 18px 0">
+<summary style="font-size: 19px; font-weight: 700; cursor: pointer; padding: 6px 0">Do I need Claude or ChatGPT?</summary>
+<p style="margin: 10px 0 0; font-size: 17px; line-height: 1.55; color: #40564d">No. The app works on its own. The chat is there if you’d rather talk than click.</p>
+</details>
+<details style="border-top: 1px solid #e1e7e1; border-bottom: 1px solid #e1e7e1; padding: 18px 0">
+<summary style="font-size: 19px; font-weight: 700; cursor: pointer; padding: 6px 0">I’m not registered for HST yet. Can I use it?</summary>
+<p style="margin: 10px 0 0; font-size: 17px; line-height: 1.55; color: #40564d">Yes. It tracks the $30,000 small-supplier limit and tells you when you get close.</p>
+</details>
+</section>
+
+<!-- CTA -->
+<section style="max-width: 1200px; margin: 0 auto; padding: 0 24px 72px">
+<div style="background: #dbf5e7; border-radius: 24px; padding: 56px 32px; display: flex; flex-direction: column; align-items: center; gap: 18px; text-align: center">
+<h2 style="margin: 0; font-size: 40px; line-height: 1.1; letter-spacing: -0.02em">Get your books in order this week.</h2>
+<p style="margin: 0; font-size: 18px; color: #30483e">Set up takes about five minutes.</p>
+<a href="/signin" style="font-size: 17px; font-weight: 700; color: #ffffff; background: #006b53; text-decoration: none; padding: 15px 28px; border-radius: 12px">Start free</a>
+</div>
+</section>
+
+<!-- Footer -->
+<footer style="border-top: 1px solid #e1e7e1">
+<div style="max-width: 1200px; margin: 0 auto; padding: 28px 24px; display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; font-size: 15px; color: #536960">
+<span style="display: flex; align-items: center; gap: 8px; margin-right: auto; color: #132e29; font-weight: 700">
+<svg width="22" height="22" viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="12" fill="#008364"/><g stroke="#ffffff" stroke-width="4" stroke-linecap="round"><path d="M14 13v22M20 13v22M26 13v22M32 13v22"/></g><path d="M10 31L38 17" stroke="#fac55a" stroke-width="4" stroke-linecap="round"/></svg>chalkbook</span>
+<span>Made in Toronto</span>
+<a href="/privacy" style="padding: 12px 0">Privacy</a>
+<a href="/terms" style="padding: 12px 0">Terms</a>
+<a href="/signin" style="padding: 12px 0">Sign in</a>
+</div>
+</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":4300}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
