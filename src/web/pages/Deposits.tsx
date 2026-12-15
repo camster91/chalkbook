@@ -52,7 +52,9 @@ export function Deposits() {
       }
     });
 
-  if (deposits.error) return <Problem text={deposits.error} retry={deposits.retry} />;
+  // Without the clients, invoices and jobs, names and Apply would be wrong: say so and offer again.
+  const failed = [deposits, clients, invoices, jobs].find((l) => l.error);
+  if (failed) return <Problem text={failed.error} retry={failed.retry} />;
   if (!deposits.data) return <div className="sp-skeleton" />;
   const list = deposits.data;
 
@@ -305,7 +307,9 @@ function ApplyForm({
   const fits = invoices.filter(
     (d) => d.clientId === deposit.clientId && (d.status === 'sent' || d.status === 'partial') && d.balanceCents >= deposit.amountCents,
   );
-  const [documentId, setDocumentId] = useState(fits[0]?.id ?? '');
+  // The invoice picked, else the first that fits (the list may load after the dialog opens).
+  const [picked, setDocumentId] = useState('');
+  const documentId = fits.some((d) => d.id === picked) ? picked : (fits[0]?.id ?? '');
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
 
