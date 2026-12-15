@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Expenses } from './Expenses';
 
@@ -172,5 +172,27 @@ describe('Add a subcontractor', () => {
     fireEvent.click(add);
     await waitFor(() => expect((screen.getByLabelText('Paid to (subcontractor)') as unknown as HTMLSelectElement).value).toBe('s9'));
     expect(calls.filter((c) => c.method === 'POST' && c.url === '/api/contacts')).toHaveLength(1);
+  });
+});
+
+describe('?new=1', () => {
+  it('opens Snap receipt once; closing it drops ?new=1 so a refresh does not open it again', async () => {
+    let where = '';
+    function Where() {
+      where = useLocation().search;
+      return null;
+    }
+    render(
+      <MemoryRouter initialEntries={['/expenses?new=1']}>
+        <Where />
+        <Routes>
+          <Route path="/expenses" element={<Expenses />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByLabelText('Total paid (CAD)')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByLabelText('Total paid (CAD)')).toBeNull());
+    expect(where).not.toContain('new=1');
   });
 });

@@ -314,9 +314,14 @@ describe('Turn into invoice', () => {
         return json(201, { ...doc, id: 'd9', number: 'INV-0009' });
       }
       if (url === '/api/documents/q1') return json(200, quote);
-      if (url === '/api/documents/d9') return json(200, { ...doc, id: 'd9', number: 'INV-0009' });
+      if (url === '/api/documents/d9') {
+        await newReady;
+        return json(200, { ...doc, id: 'd9', number: 'INV-0009' });
+      }
       return json(200, []);
     }));
+    let release: () => void = () => {};
+    const newReady = new Promise<void>((r) => (release = r));
     render(
       <MemoryRouter initialEntries={['/invoices/q1']}>
         <Routes>
@@ -327,6 +332,9 @@ describe('Turn into invoice', () => {
     const go = await screen.findByRole('button', { name: 'Turn into invoice' });
     fireEvent.click(go);
     fireEvent.click(go);
+    // F-M10: while the new invoice loads, the quote is not shown under the new address.
+    await waitFor(() => expect(screen.queryByRole('heading', { name: /Q-0001/ })).toBeNull());
+    release();
     await waitFor(() => expect(screen.getByRole('heading', { name: /INV-0009/ })).toBeTruthy());
     expect(converts).toBe(1);
   });

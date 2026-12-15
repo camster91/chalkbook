@@ -359,3 +359,7 @@ ol.steps{padding-left:22px;margin:16px 0;display:flex;flex-direction:column;gap:
 }
 /* Photo and file pickers: the browser's own button, styled like ours. */
 .sp-input[type="file"]::file-selector-button{min-height:36px;margin-right:12px;padding:0 14px;border:1px solid var(--sp-line);border-radius:var(--sp-radius-12);background:var(--sp-surface);color:var(--sp-text);font:inherit;font-weight:600;cursor:pointer}
+/* Touch screens: every control at least 44 px tall (plan rule). Desktop keeps the compact sizes. */
+@media (pointer:coarse){.sp-sm{min-height:44px}.sp-sm.sp-square{min-width:44px}.sp-table th button{min-height:44px}.checklist li a{display:inline-flex;align-items:center;min-height:44px}}
+.sp-control{padding-block:0}
+.sp-control input{min-height:42px}

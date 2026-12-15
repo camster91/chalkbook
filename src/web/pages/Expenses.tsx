@@ -66,8 +66,17 @@ function ExpenseList() {
   const [month, setMonth] = useState(todayFor(company).slice(0, 7));
   const [category, setCategory] = useState('');
   // ?new=1 (from the Overview's Get started list) opens Snap receipt straight away.
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const [adding, setAdding] = useState(params.get('new') === '1');
+  // Closing drops ?new=1, so a refresh or Back does not open Snap receipt again.
+  const closeAdding = () => {
+    setAdding(false);
+    if (params.has('new')) {
+      const next = new URLSearchParams(params);
+      next.delete('new');
+      setParams(next, { replace: true });
+    }
+  };
   const [removed, setRemoved] = useState<Expense | null>(null);
   const [problem, setProblem] = useState('');
   const valid = /^\d{4}-\d{2}$/.test(month);
@@ -201,7 +210,7 @@ function ExpenseList() {
           )}
         </section>
       )}
-      <ExpenseForm open={adding} onClose={() => setAdding(false)} onSaved={onSaved} />
+      <ExpenseForm open={adding} onClose={closeAdding} onSaved={onSaved} />
       <ExpenseForm
         key={opened.data?.id}
         open={!!id && !!opened.data && opened.data.id === id}
