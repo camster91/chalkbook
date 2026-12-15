@@ -52,17 +52,6 @@ export function Settings() {
           {company && <Logo company={company} />}
           <Appearance />
           <Connect />
-          <section className="card" aria-labelledby="ai-title">
-            <h2 id="ai-title" className="card-title">
-              AI entries to check
-            </h2>
-            <p className="muted" style={{ margin: '4px 0 12px' }}>
-              Entries added from Claude or ChatGPT show “Added by AI” until you OK them.
-            </p>
-            <Link to="/to-confirm" className="sp-button sp-secondary">
-              Open the list
-            </Link>
-          </section>
           {company && <YourData company={company} />}
           <HelpAndLegal />
         </div>

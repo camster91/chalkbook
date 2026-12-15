@@ -167,7 +167,7 @@ function GetStarted({ started, connected }: { started: NonNullable<OverviewData[
   ];
   if (steps.every(([done]) => done)) return null;
   return (
-    <section className="card" aria-labelledby="start-title">
+    <section className="card" aria-labelledby="start-title" style={{ marginBottom: 20 }}>
       <h2 id="start-title" className="card-title">
         Get started
       </h2>
