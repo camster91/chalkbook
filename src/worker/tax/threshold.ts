@@ -8,7 +8,9 @@
 // When both have happened, the one with the earlier charge date is reported (on a tie,
 // over_quarter): the duty to charge starts at the first crossing.
 // - near: $25,000 or more in the last four quarters (this one included).
-// registerBy is chargeFrom + 29 days. Sources: docs/tax-rules.md.
+// registerBy is chargeFrom + 29 days. CRA counts the 29 days from the effective registration
+// date; for over_four_quarters that can be the first sale after chargeFrom, so this date is the
+// same or earlier (the safe side). Sources: docs/tax-rules.md.
 
 export const SMALL_SUPPLIER_LIMIT_CENTS = 3_000_000;
 export const NEAR_LIMIT_CENTS = 2_500_000;
