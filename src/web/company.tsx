@@ -21,11 +21,21 @@ export interface Company {
   phone: string | null;
   email: string | null;
   paymentNote: string | null;
+  hasLogo?: boolean;
 }
 
 // Provided by the app shell once the company has loaded. Null outside the shell (tests).
 export const CompanyContext = createContext<Company | null>(null);
 export const useCompany = () => useContext(CompanyContext);
+
+// What the shell shares besides the company: whether this person is an admin, and a way for
+// Settings to hand back the company after saving so the sidebar and every screen see the change.
+export interface Session {
+  isAdmin: boolean;
+  setCompany: (c: Company) => void;
+}
+export const SessionContext = createContext<Session>({ isAdmin: false, setCompany: () => {} });
+export const useSession = () => useContext(SessionContext);
 
 /** Today as YYYY-MM-DD in the company's time zone (the browser's own when unknown). */
 export function todayFor(company: Pick<Company, 'timeZone'> | null, now: Date = new Date()): string {

@@ -21,11 +21,13 @@ const initial = (name: string) => name.trim().charAt(0).toUpperCase() || '·';
 
 export function Sidebar({
   companyName,
+  isAdmin,
   open,
   onClose,
   onHelp,
 }: {
   companyName: string;
+  isAdmin?: boolean;
   open: boolean;
   onClose: () => void;
   onHelp: () => void;
@@ -68,6 +70,7 @@ export function Sidebar({
       </nav>
       <div className="bottom">
         {link(['Settings', '/settings', 'settings'])}
+        {isAdmin && link(['Admin', '/admin', 'shield'])}
         <button type="button" className="sp-nav" onClick={onHelp}>
           <Icon name="circle-help" />
           Help

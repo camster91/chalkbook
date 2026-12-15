@@ -44,11 +44,25 @@ describe('App routes', () => {
       '/api/company': () => json(200, { name: 'Maple Plumbing' }),
       '/api/notifications': () => json(200, { items: [], unseen: false }),
     });
-    renderAt('/to-confirm');
+    renderAt('/nowhere');
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Page not found' })).toBeTruthy());
+    cleanup();
+    renderAt('/to-confirm');
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'AI entries to check' })).toBeTruthy());
     cleanup();
     renderAt('/jobs');
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Jobs' })).toBeTruthy());
     expect(screen.getByRole('link', { name: 'Jobs' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('Admin is only for admins: no menu entry and no page for anyone else', async () => {
+    mockApi({
+      '/api/me': () => json(200, { id: 'u', email: 'a@b.ca', companyId: 'c', isAdmin: false }),
+      '/api/company': () => json(200, { name: 'Maple Plumbing' }),
+      '/api/notifications': () => json(200, { items: [], unseen: false }),
+    });
+    renderAt('/admin');
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Page not found' })).toBeTruthy());
+    expect(screen.queryByRole('link', { name: 'Admin' })).toBeNull();
   });
 });

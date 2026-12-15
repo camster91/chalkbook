@@ -1,0 +1,538 @@
+import { useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import { Link, useNavigate } from 'react-router';
+import { APP_NAME } from '../../shared/brand';
+import { GST_ONLY_NOTICE } from '../../shared/notices';
+import { api, ApiError, errorMessage } from '../api';
+import { useCompany, useSession, type Company } from '../company';
+import { Confirm } from '../components/Confirm';
+import { Dialog } from '../components/Dialog';
+import { EmptyState } from '../components/EmptyState';
+import { Field } from '../components/Field';
+import { Icon } from '../components/Icon';
+import { Notice } from '../components/Notice';
+import { Segment } from '../components/Segment';
+import { useToast } from '../components/Toast';
+import { FULL_MONTHS } from '../dates';
+import { Problem, useLoad, useTitle } from '../hooks';
+import { isGstOnly, PROVINCE_NAMES, SIGNUP_PROVINCES } from '../provinces';
+import { setTheme, storedTheme, type ThemeChoice } from '../theme';
+
+// Company, appearance, AI connections and your data. Admin has its own page (admins only).
+export function Settings() {
+  useTitle('Settings', APP_NAME);
+  const company = useCompany();
+  const { isAdmin } = useSession();
+  return (
+    <>
+      <div className="intro">
+        <div>
+          <h1>Settings</h1>
+          <p className="muted">Your business details, how {APP_NAME} looks, and your data.</p>
+        </div>
+        {isAdmin && (
+          <div className="actions">
+            <Link to="/admin" className="sp-button sp-secondary">
+              <Icon name="shield" />
+              Admin settings
+            </Link>
+          </div>
+        )}
+      </div>
+      <div className="settings">
+        {company ? <CompanyForm key={company.id} company={company} /> : <div className="sp-skeleton" />}
+        <div className="sp-stack" style={{ '--gap': '20px' } as CSSProperties}>
+          {company && <Logo company={company} />}
+          <Appearance />
+          <Connect />
+          <section className="card" aria-labelledby="ai-title">
+            <h2 id="ai-title" className="card-title">
+              AI entries to check
+            </h2>
+            <p className="muted" style={{ margin: '4px 0 12px' }}>
+              Entries added from Claude or ChatGPT show “Added by AI” until you OK them.
+            </p>
+            <Link to="/to-confirm" className="sp-button sp-secondary">
+              Open the list
+            </Link>
+          </section>
+          {company && <YourData company={company} />}
+        </div>
+      </div>
+    </>
+  );
+}
+
+type Key =
+  | 'name' | 'province' | 'gstNumber' | 'gstRegisteredFrom' | 'booksStart' | 'addressLine1' | 'addressLine2' | 'city'
+  | 'postalCode' | 'phone' | 'email' | 'paymentNote';
+const MESSAGES: Record<Key, string> = {
+  name: 'Enter your business name.',
+  province: 'Choose your province or territory.',
+  gstNumber: 'Use the full GST/HST number, like 123456789RT0001.',
+  gstRegisteredFrom: 'Enter the date your GST/HST registration started.',
+  booksStart: 'Enter a valid date.',
+  addressLine1: 'Keep this under 200 characters.',
+  addressLine2: 'Keep this under 200 characters.',
+  city: 'Keep this under 200 characters.',
+  postalCode: 'Keep the postal code under 12 characters.',
+  phone: 'Keep the phone number under 40 characters.',
+  email: 'Enter a complete email address, or leave it blank.',
+  paymentNote: 'Keep the payment note under 1,000 characters.',
+};
+const GST_NUMBER = /^\d{9}RT\d{4}$/;
+
+function CompanyForm({ company }: { company: Company }) {
+  const { setCompany } = useSession();
+  const toast = useToast();
+  const form = useRef<HTMLFormElement>(null);
+  const [v, setV] = useState({
+    name: company.name,
+    province: company.province,
+    addressLine1: company.addressLine1 ?? '',
+    addressLine2: company.addressLine2 ?? '',
+    city: company.city ?? '',
+    postalCode: company.postalCode ?? '',
+    phone: company.phone ?? '',
+    email: company.email ?? '',
+    paymentNote: company.paymentNote ?? '',
+    gstNumber: company.gstNumber ?? '',
+    gstRegisteredFrom: company.gstRegisteredFrom ?? '',
+    booksStart: company.booksStart ?? '',
+  });
+  const [registered, setRegistered] = useState(company.gstRegistered);
+  const [hstFiling, setHstFiling] = useState(company.hstFiling);
+  const [quick, setQuick] = useState(company.usesQuickMethod);
+  const [allTaxable, setAllTaxable] = useState(company.allSalesTaxable);
+  const [yearEndMonth, setYearEndMonth] = useState(company.yearEndMonth ?? 12);
+  const [errors, setErrors] = useState<Partial<Record<Key, string>>>({});
+  const [problem, setProblem] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (k: keyof typeof v) => (e: { target: { value: string } }) => setV((o) => ({ ...o, [k]: e.target.value }));
+  const focusFirstError = () => requestAnimationFrame(() => form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    const number = v.gstNumber.replace(/\s+/g, '').toUpperCase();
+    const found: Partial<Record<Key, string>> = {};
+    if (!v.name.trim()) found.name = MESSAGES.name;
+    if (registered && number && !GST_NUMBER.test(number)) found.gstNumber = MESSAGES.gstNumber;
+    if (registered && !v.gstRegisteredFrom) found.gstRegisteredFrom = MESSAGES.gstRegisteredFrom;
+    setErrors(found);
+    setProblem('');
+    if (Object.keys(found).length) return focusFirstError();
+    setBusy(true);
+    const text = (s: string) => (s.trim() === '' ? null : s.trim());
+    try {
+      const saved = await api<Company>('/api/company', {
+        method: 'PATCH',
+        body: {
+          name: v.name.trim(),
+          province: v.province,
+          addressLine1: text(v.addressLine1),
+          addressLine2: text(v.addressLine2),
+          city: text(v.city),
+          postalCode: text(v.postalCode),
+          phone: text(v.phone),
+          email: text(v.email),
+          paymentNote: text(v.paymentNote),
+          gstRegistered: registered,
+          ...(registered ? { gstNumber: number || null, gstRegisteredFrom: v.gstRegisteredFrom } : {}),
+          hstFiling,
+          usesQuickMethod: quick,
+          allSalesTaxable: allTaxable,
+          yearEndMonth,
+          ...(v.booksStart ? { booksStart: v.booksStart } : {}),
+        },
+      });
+      setCompany(saved);
+      toast('Business details saved.');
+    } catch (err) {
+      if (err instanceof ApiError && err.error === 'quebec_unsupported') {
+        setErrors({ province: `${APP_NAME} cannot be used for a business in Quebec yet.` });
+        focusFirstError();
+      } else if (err instanceof ApiError && err.field && err.field in MESSAGES) {
+        setErrors({ [err.field]: MESSAGES[err.field as Key] });
+        focusFirstError();
+      } else setProblem(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card" aria-labelledby="co-title">
+      <h2 id="co-title" className="card-title">
+        Your business
+      </h2>
+      <form ref={form} className="form-stack" noValidate onSubmit={submit}>
+        <Field label="Business name" error={errors.name}>
+          <input className="sp-input" value={v.name} maxLength={200} autoComplete="organization" onChange={set('name')} />
+        </Field>
+        <Field label="Province or territory" error={errors.province}>
+          <select className="sp-input" value={v.province} onChange={set('province')}>
+            {SIGNUP_PROVINCES.map((p) => (
+              <option key={p} value={p}>
+                {PROVINCE_NAMES[p]}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {isGstOnly(v.province) && <Notice tone="warning">{GST_ONLY_NOTICE}</Notice>}
+        <fieldset className="group">
+          <legend>On your invoices</legend>
+          <Field label="Address line 1" error={errors.addressLine1}>
+            <input className="sp-input" value={v.addressLine1} maxLength={200} autoComplete="address-line1" onChange={set('addressLine1')} />
+          </Field>
+          <Field label="Address line 2 (optional)" error={errors.addressLine2}>
+            <input className="sp-input" value={v.addressLine2} maxLength={200} autoComplete="address-line2" onChange={set('addressLine2')} />
+          </Field>
+          <div className="sp-grid" style={{ '--min': '160px' } as CSSProperties}>
+            <Field label="City" error={errors.city}>
+              <input className="sp-input" value={v.city} maxLength={200} autoComplete="address-level2" onChange={set('city')} />
+            </Field>
+            <Field label="Postal code" error={errors.postalCode}>
+              <input className="sp-input" value={v.postalCode} maxLength={12} autoComplete="postal-code" onChange={set('postalCode')} />
+            </Field>
+          </div>
+          <div className="sp-grid" style={{ '--min': '200px' } as CSSProperties}>
+            <Field label="Phone" error={errors.phone}>
+              <input className="sp-input" type="tel" value={v.phone} maxLength={40} onChange={set('phone')} />
+            </Field>
+            <Field label="Email" error={errors.email}>
+              <input className="sp-input" type="email" value={v.email} maxLength={200} onChange={set('email')} />
+            </Field>
+          </div>
+          <Field label="How to pay you" hint="Shown on every invoice, like your e-transfer email." error={errors.paymentNote}>
+            <textarea className="sp-input" rows={2} value={v.paymentNote} maxLength={1000} onChange={set('paymentNote')} />
+          </Field>
+        </fieldset>
+        <fieldset className="group">
+          <legend>GST/HST</legend>
+          <label className="sp-choice">
+            <input type="checkbox" role="switch" checked={registered} onChange={(e) => setRegistered(e.target.checked)} />
+            Registered for GST/HST
+          </label>
+          {registered && (
+            <>
+              <Field label="GST/HST number" hint="Like 123456789RT0001." error={errors.gstNumber}>
+                <input className="sp-input" value={v.gstNumber} maxLength={20} onChange={set('gstNumber')} />
+              </Field>
+              <Field label="Registered from" hint="The first day of your GST/HST registration." error={errors.gstRegisteredFrom}>
+                <input className="sp-input" type="date" value={v.gstRegisteredFrom} onChange={set('gstRegisteredFrom')} />
+              </Field>
+              <Field label="How often you file GST/HST">
+                <select className="sp-input" value={hstFiling} onChange={(e) => setHstFiling(e.target.value as Company['hstFiling'])}>
+                  <option value="annual">Once a year</option>
+                  <option value="quarterly">Every three months</option>
+                  <option value="monthly">Every month</option>
+                </select>
+              </Field>
+              <label className="sp-choice">
+                <input type="checkbox" checked={quick} onChange={(e) => setQuick(e.target.checked)} />I use the Quick Method
+              </label>
+            </>
+          )}
+          <label className="sp-choice">
+            <input type="checkbox" checked={allTaxable} onChange={(e) => setAllTaxable(e.target.checked)} />
+            Everything I sell is taxable
+          </label>
+        </fieldset>
+        <div className="sp-grid" style={{ '--min': '200px' } as CSSProperties}>
+          <Field label="Your business year ends in">
+            <select className="sp-input" value={yearEndMonth} onChange={(e) => setYearEndMonth(Number(e.target.value))}>
+              {FULL_MONTHS.map((m, i) => (
+                <option key={m} value={i + 1}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label={`Books start in ${APP_NAME}`} hint="Reports before this date may be incomplete." error={errors.booksStart}>
+            <input className="sp-input" type="date" value={v.booksStart} onChange={set('booksStart')} />
+          </Field>
+        </div>
+        {problem && (
+          <Notice tone="negative" alert>
+            {problem}
+          </Notice>
+        )}
+        <div className="sp-row">
+          <button type="submit" className="sp-button" aria-busy={busy} disabled={busy}>
+            Save business details
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+const MAX_LOGO_BYTES = 1_048_576;
+
+function Logo({ company }: { company: Company }) {
+  const { setCompany } = useSession();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const [removing, setRemoving] = useState(false);
+  const [version, setVersion] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+
+  const reload = async () => {
+    setCompany(await api<Company>('/api/company'));
+    setVersion((n) => n + 1);
+  };
+
+  async function upload(file: File) {
+    setProblem('');
+    if (file.size > MAX_LOGO_BYTES) return setProblem('The logo must be 1 MB or smaller.');
+    setBusy(true);
+    try {
+      const res = await fetch('/api/company/logo', {
+        method: 'PUT',
+        body: file,
+        headers: { 'content-type': file.type || 'application/octet-stream', accept: 'application/json' },
+        credentials: 'same-origin',
+      });
+      if (res.status === 415) throw new Error('Use a PNG, JPEG or WebP picture.');
+      if (res.status === 413) throw new Error('The logo must be 1 MB or smaller.');
+      if (!res.ok) throw new Error('The logo could not be saved. Try again.');
+      await reload();
+      toast('Logo saved.');
+    } catch (e) {
+      setProblem(e instanceof Error && e.message ? e.message : 'The logo could not be saved. Try again.');
+    } finally {
+      setBusy(false);
+      if (input.current) input.current.value = '';
+    }
+  }
+
+  return (
+    <section className="card" aria-labelledby="logo-title">
+      <h2 id="logo-title" className="card-title">
+        Logo
+      </h2>
+      <p className="muted" style={{ margin: '4px 0 12px' }}>
+        Shown on your quotes, invoices and PDFs. PNG, JPEG or WebP, up to 1 MB.
+      </p>
+      <div className="logo-row">
+        {company.hasLogo && <img src={`/api/company/logo?v=${version}`} alt="Your logo" />}
+        <Field label={company.hasLogo ? 'Change logo' : 'Add a logo'}>
+          <input ref={input} className="sp-input" type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+        </Field>
+        {company.hasLogo && (
+          <button type="button" className="sp-button sp-ghost danger-text" onClick={() => setRemoving(true)}>
+            Remove logo
+          </button>
+        )}
+      </div>
+      {problem && (
+        <Notice tone="negative" alert>
+          {problem}
+        </Notice>
+      )}
+      <Confirm
+        open={removing}
+        title="Remove your logo?"
+        action="Remove logo"
+        danger
+        onClose={() => setRemoving(false)}
+        onConfirm={async () => {
+          await api('/api/company/logo', { method: 'DELETE' });
+          await reload();
+          toast('Logo removed.');
+        }}
+      >
+        Your quotes, invoices and PDFs will show your business name without a logo. You can add one again any time.
+      </Confirm>
+    </section>
+  );
+}
+
+function Appearance() {
+  const [theme, set] = useState<ThemeChoice>(storedTheme());
+  return (
+    <section className="card" aria-labelledby="look-title">
+      <h2 id="look-title" className="card-title">
+        Appearance
+      </h2>
+      <p className="muted" style={{ margin: '4px 0 12px' }}>
+        “Match device” follows your phone or computer’s light or dark setting.
+      </p>
+      <Segment
+        label="Theme"
+        options={[
+          ['light', 'Light'],
+          ['dark', 'Dark'],
+          ['system', 'Match device'],
+        ]}
+        value={theme}
+        onChange={(t) => {
+          setTheme(t);
+          set(t);
+        }}
+      />
+    </section>
+  );
+}
+
+interface Connection {
+  id: string;
+  clientName: string;
+  createdAt: string;
+}
+
+function Connect() {
+  const toast = useToast();
+  const address = `${location.origin}/mcp`;
+  const list = useLoad<Connection[]>('/api/connections');
+  const [removing, setRemoving] = useState<Connection | null>(null);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(address);
+      toast('Address copied.');
+    } catch {
+      toast('Could not copy. Select the address and copy it yourself.');
+    }
+  }
+
+  return (
+    <section className="card" id="connect" aria-labelledby="connect-title">
+      <h2 id="connect-title" className="card-title">
+        Connect Claude or ChatGPT
+      </h2>
+      <p className="muted" style={{ margin: '4px 0 12px' }}>
+        Then you can add invoices, receipts and trips by asking in the AI app.
+      </p>
+      <div className="mcp-address">
+        <code>{address}</code>
+        <button type="button" className="sp-button sp-secondary sp-sm" onClick={copy}>
+          <Icon name="copy" />
+          Copy address
+        </button>
+      </div>
+      <ol className="steps">
+        <li>In Claude or ChatGPT, open Settings and add a custom connector.</li>
+        <li>Paste the address above and save.</li>
+        <li>Sign in to {APP_NAME} when asked, and press Approve.</li>
+      </ol>
+      <Notice tone="info">Connecting an AI app sends your business records to that AI company under your own account with them.</Notice>
+      <h3 className="sub-title">Connected apps</h3>
+      {list.error ? (
+        <Problem text={list.error} retry={list.retry} />
+      ) : !list.data ? (
+        <div className="sp-skeleton" />
+      ) : list.data.length === 0 ? (
+        <EmptyState>No AI apps connected.</EmptyState>
+      ) : (
+        <ul className="check-list">
+          {list.data.map((c) => (
+            <li key={c.id}>
+              <div>
+                <b>{c.clientName}</b>
+                <small>Connected {new Date(c.createdAt).toLocaleDateString('en-CA', { dateStyle: 'medium' })}</small>
+              </div>
+              <button type="button" className="sp-button sp-ghost sp-sm danger-text" aria-label={`Disconnect ${c.clientName}`} onClick={() => setRemoving(c)}>
+                Disconnect
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Confirm
+        open={removing !== null}
+        title={`Disconnect ${removing?.clientName ?? ''}?`}
+        action="Disconnect"
+        danger
+        onClose={() => setRemoving(null)}
+        onConfirm={async () => {
+          await api(`/api/connections/${removing!.id}`, { method: 'DELETE' });
+          toast('Disconnected.');
+          list.retry();
+        }}
+      >
+        {removing?.clientName} will no longer be able to read or add to your records. Entries it already added stay. You can connect it again
+        later.
+      </Confirm>
+    </section>
+  );
+}
+
+function YourData({ company }: { company: Company }) {
+  const [deleting, setDeleting] = useState(false);
+  return (
+    <section className="card" aria-labelledby="data-title">
+      <h2 id="data-title" className="card-title">
+        Your data
+      </h2>
+      <p className="muted" style={{ margin: '4px 0 12px' }}>
+        One zip with every record as CSV, every receipt photo and your logo.
+      </p>
+      <div className="sp-row">
+        <a className="sp-button sp-secondary" href="/api/export/all" download>
+          <Icon name="download" />
+          Download all data
+        </a>
+        <button type="button" className="sp-button sp-ghost danger-text sp-push" onClick={() => setDeleting(true)}>
+          Delete account…
+        </button>
+      </div>
+      <DeleteAccount open={deleting} name={company.name} onClose={() => setDeleting(false)} />
+    </section>
+  );
+}
+
+function DeleteAccount({ open, name, onClose }: { open: boolean; name: string; onClose: () => void }) {
+  const navigate = useNavigate();
+  const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const matches = typed === name;
+  const close = () => {
+    setTyped('');
+    setProblem('');
+    onClose();
+  };
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (busy || !matches) return;
+    setBusy(true);
+    setProblem('');
+    try {
+      await api('/api/account', { method: 'DELETE', body: { confirmName: typed } });
+      navigate('/signin', { replace: true });
+    } catch (err) {
+      setProblem(err instanceof ApiError && err.field === 'confirmName' ? 'The name does not match. Type it exactly as shown.' : errorMessage(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} title="Delete your account?" onClose={close}>
+      <form className="sp-stack" style={{ '--gap': '16px' } as CSSProperties} noValidate onSubmit={submit}>
+        <p style={{ lineHeight: 1.6 }}>
+          This erases {name} and everything in it: clients, jobs, quotes, invoices, payments, expenses, trips, receipt photos, your logo and
+          your sign-in. Connected AI apps lose access. It cannot be undone. Download all your data first if you want a copy.
+        </p>
+        <Field label={`Type ${name} to confirm`}>
+          <input className="sp-input" value={typed} autoComplete="off" data-autofocus onChange={(e) => setTyped(e.target.value)} />
+        </Field>
+        {problem && (
+          <Notice tone="negative" alert>
+            {problem}
+          </Notice>
+        )}
+        <div className="sp-row">
+          <button type="button" className="sp-button sp-secondary" onClick={close}>
+            Cancel
+          </button>
+          <button type="submit" className="sp-button sp-danger sp-push" aria-busy={busy} disabled={busy || !matches}>
+            Delete everything
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}

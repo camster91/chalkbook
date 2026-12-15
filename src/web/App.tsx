@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, Outlet, Route, Routes, useLocation, useNavigate, useOutletContext } from 'react-router';
 import { APP_NAME } from '../shared/brand';
 import { api, ApiError, setNavigator } from './api';
-import { CompanyContext, type Company } from './company';
+import { CompanyContext, SessionContext, type Company } from './company';
 import { Dialog } from './components/Dialog';
 import { Icon } from './components/Icon';
 import { Notice } from './components/Notice';
@@ -16,7 +16,14 @@ import { Overview } from './pages/Overview';
 import { DocumentView } from './pages/DocumentView';
 import { Expenses } from './pages/Expenses';
 import { Invoices } from './pages/Invoices';
-import { Placeholder } from './pages/Placeholder';
+import { Admin } from './pages/Admin';
+import { ClientDetail } from './pages/ClientDetail';
+import { Clients } from './pages/Clients';
+import { JobDetail } from './pages/JobDetail';
+import { Jobs } from './pages/Jobs';
+import { Reports } from './pages/Reports';
+import { Settings } from './pages/Settings';
+import { ToConfirm } from './pages/ToConfirm';
 import { SignIn } from './pages/SignIn';
 import { Setup } from './pages/Setup';
 
@@ -100,6 +107,7 @@ function Shell() {
   }, [drawer]);
 
   const close = useCallback(() => setOpen(null), []);
+  const session = useMemo(() => ({ isAdmin: me?.isAdmin ?? false, setCompany }), [me?.isAdmin]);
   const seen = useCallback(() => setUnseen(false), []);
 
   async function signOut() {
@@ -131,49 +139,51 @@ function Shell() {
   }
 
   return (
-    <CompanyContext.Provider value={company}>
-      <Sidebar companyName={companyName} open={drawer} onClose={() => setDrawer(false)} onHelp={() => setOpen('help')} />
-      <div className="shell-main" inert={drawer || undefined}>
-        <Topbar
-          email={me.email}
-          unseen={unseen}
-          menuOpen={drawer}
-          onMenu={() => setDrawer(true)}
-          onSearch={() => setOpen('search')}
-          onBell={() => setOpen('notifications')}
-          onProfile={() => setOpen('account')}
-        />
-        <main className="wrap" id="main">
-          <Outlet context={{ companyName }} />
-        </main>
-      </div>
-      <SearchDialog open={open === 'search'} onClose={close} />
-      <NotificationsMenu open={open === 'notifications'} onClose={close} onSeen={seen} />
-      <Dialog open={open === 'help'} title="Help" onClose={close}>
-        <p style={{ lineHeight: 1.6 }}>
-          Press {navigator.userAgent.includes('Mac') ? '⌘' : 'Ctrl'} + K to search clients, invoices, jobs and expenses.
-          Choose a bar in Cash flow to see that month’s exact numbers, or show the chart as a table.
-        </p>
-        <p style={{ lineHeight: 1.6, marginTop: 12 }}>
-          {APP_NAME} is a bookkeeping tool. Check your numbers before you file.
-        </p>
-      </Dialog>
-      <Dialog open={open === 'account'} title="Account" onClose={close}>
-        <p className="sp-muted" style={{ overflowWrap: 'anywhere' }}>
-          Signed in as {me.email}
-        </p>
-        <div className="menu-list" style={{ marginTop: 12 }}>
-          <Link to="/settings" className="sp-nav" onClick={close}>
-            <Icon name="settings" />
-            Settings
-          </Link>
-          <button type="button" className="sp-nav" onClick={signOut}>
-            <Icon name="log-out" />
-            Sign out
-          </button>
+    <SessionContext.Provider value={session}>
+      <CompanyContext.Provider value={company}>
+        <Sidebar companyName={companyName} isAdmin={me.isAdmin} open={drawer} onClose={() => setDrawer(false)} onHelp={() => setOpen('help')} />
+        <div className="shell-main" inert={drawer || undefined}>
+          <Topbar
+            email={me.email}
+            unseen={unseen}
+            menuOpen={drawer}
+            onMenu={() => setDrawer(true)}
+            onSearch={() => setOpen('search')}
+            onBell={() => setOpen('notifications')}
+            onProfile={() => setOpen('account')}
+          />
+          <main className="wrap" id="main">
+            <Outlet context={{ companyName }} />
+          </main>
         </div>
-      </Dialog>
-    </CompanyContext.Provider>
+        <SearchDialog open={open === 'search'} onClose={close} />
+        <NotificationsMenu open={open === 'notifications'} onClose={close} onSeen={seen} />
+        <Dialog open={open === 'help'} title="Help" onClose={close}>
+          <p style={{ lineHeight: 1.6 }}>
+            Press {navigator.userAgent.includes('Mac') ? '⌘' : 'Ctrl'} + K to search clients, invoices, jobs and expenses.
+            Choose a bar in Cash flow to see that month’s exact numbers, or show the chart as a table.
+          </p>
+          <p style={{ lineHeight: 1.6, marginTop: 12 }}>
+            {APP_NAME} is a bookkeeping tool. Check your numbers before you file.
+          </p>
+        </Dialog>
+        <Dialog open={open === 'account'} title="Account" onClose={close}>
+          <p className="sp-muted" style={{ overflowWrap: 'anywhere' }}>
+            Signed in as {me.email}
+          </p>
+          <div className="menu-list" style={{ marginTop: 12 }}>
+            <Link to="/settings" className="sp-nav" onClick={close}>
+              <Icon name="settings" />
+              Settings
+            </Link>
+            <button type="button" className="sp-nav" onClick={signOut}>
+              <Icon name="log-out" />
+              Sign out
+            </button>
+          </div>
+        </Dialog>
+      </CompanyContext.Provider>
+    </SessionContext.Provider>
   );
 }
 
@@ -204,11 +214,14 @@ export function App() {
           <Route path="invoices/:id" element={<DocumentView />} />
           <Route path="expenses" element={<Expenses />} />
           <Route path="expenses/:id" element={<Expenses />} />
-          {/* Task 12 (second part): these placeholders are replaced by the real pages. */}
-          <Route path="jobs" element={<Placeholder title="Jobs" />} />
-          <Route path="clients" element={<Placeholder title="Clients" />} />
-          <Route path="reports" element={<Placeholder title="Reports" />} />
-          <Route path="settings" element={<Placeholder title="Settings" />} />
+          <Route path="jobs" element={<Jobs />} />
+          <Route path="jobs/:id" element={<JobDetail />} />
+          <Route path="clients" element={<Clients />} />
+          <Route path="clients/:id" element={<ClientDetail />} />
+          <Route path="reports" element={<Reports />} />
+          <Route path="settings" element={<Settings />} />
+          <Route path="to-confirm" element={<ToConfirm />} />
+          <Route path="admin" element={<Admin />} />
           <Route path="*" element={<NotFound />} />
         </Route>
       </Routes>

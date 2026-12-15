@@ -5,10 +5,10 @@ import { Sidebar } from './Sidebar';
 
 afterEach(cleanup);
 
-function renderAt(path: string) {
+function renderAt(path: string, isAdmin = false) {
   return render(
     <MemoryRouter initialEntries={[path]}>
-      <Sidebar companyName="Maple Plumbing" open={false} onClose={() => {}} onHelp={() => {}} />
+      <Sidebar companyName="Maple Plumbing" isAdmin={isAdmin} open={false} onClose={() => {}} onHelp={() => {}} />
     </MemoryRouter>,
   );
 }
@@ -42,5 +42,15 @@ describe('Sidebar', () => {
     expect(screen.getByRole('link', { name: 'Settings' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Help' })).toBeTruthy();
     expect(screen.getByText('Maple Plumbing')).toBeTruthy();
+  });
+
+  it('shows Admin only to admins', () => {
+    renderAt('/');
+    expect(screen.queryByRole('link', { name: 'Admin' })).toBeNull();
+    cleanup();
+    renderAt('/admin', true);
+    const admin = screen.getByRole('link', { name: 'Admin' });
+    expect(admin.getAttribute('href')).toBe('/admin');
+    expect(admin.getAttribute('aria-current')).toBe('page');
   });
 });
