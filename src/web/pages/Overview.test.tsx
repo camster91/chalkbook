@@ -131,3 +131,11 @@ describe('Overview when one request fails', () => {
     await waitFor(() => expect(screen.getByText(/Get started/)).toBeTruthy());
   });
 });
+
+describe('Cash flow', () => {
+  it('says its figures include GST/HST, unlike the before-tax tiles', async () => {
+    mockApi({});
+    renderIt();
+    expect(await screen.findByText('Money in and out, GST/HST included.')).toBeTruthy();
+  });
+});

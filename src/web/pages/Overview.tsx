@@ -306,6 +306,7 @@ export function Overview({ companyName }: { companyName: string }) {
               ))}
             </select>
           </div>
+          <p className="muted small" style={{ margin: '0 0 8px' }}>Money in and out, GST/HST included.</p>
           {cashflow.error ? (
             <Problem text={cashflow.error} retry={cashflow.retry} />
           ) : cashflow.data ? (
