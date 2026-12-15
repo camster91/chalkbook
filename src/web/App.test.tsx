@@ -72,3 +72,20 @@ describe('App routes', () => {
     expect(screen.queryByRole('link', { name: 'Admin' })).toBeNull();
   });
 });
+
+describe('Help', () => {
+  it('answers five how-do-I questions', async () => {
+    mockApi({
+      '/api/me': () => json(200, { signedIn: true, id: 'u', email: 'a@b.ca', companyId: 'c', isAdmin: false }),
+      '/api/company': () => json(200, { name: 'Maple Plumbing' }),
+      '/api/notifications': () => json(200, { items: [], unseen: false }),
+      '/api/public-info': () => json(200, { supportEmail: null, privacyContactEmail: null }),
+    });
+    renderAt('/to-confirm');
+    const { fireEvent } = await import('@testing-library/react');
+    fireEvent.click(await screen.findByRole('button', { name: 'Help' }));
+    for (const q of ['Send an invoice', 'Take a deposit', 'Snap a receipt', 'File GST/HST', 'Give my bookkeeper what they need']) {
+      expect(screen.getByText(q)).toBeTruthy();
+    }
+  });
+});

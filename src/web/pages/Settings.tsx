@@ -206,6 +206,7 @@ function CompanyForm({ company }: { company: Company }) {
         {isGstOnly(v.province) && <Notice tone="warning">{GST_ONLY_NOTICE}</Notice>}
         <fieldset className="group">
           <legend>On your invoices</legend>
+          <p className="muted small">Changes here show on every quote and invoice, including ones already sent.</p>
           <Field label="Address line 1" error={errors.addressLine1}>
             <input className="sp-input" value={v.addressLine1} maxLength={200} autoComplete="address-line1" onChange={set('addressLine1')} />
           </Field>

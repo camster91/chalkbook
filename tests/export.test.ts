@@ -131,6 +131,18 @@ describe('bookkeeper pack', () => {
     expect(Object.keys(files).filter((f) => f.startsWith('receipts/'))).toEqual([`receipts/${s.formula.id}.png`]);
   });
 
+  it('trips.csv has a value column at CRA per-km rates that adds up to the yearly total, earlier trips in the year included', async () => {
+    const { cookie } = await signUp();
+    const { mileageValueCents } = await import('../src/worker/tax/mileage');
+    await trip(cookie, { tripDate: '2026-01-10', kmTenths: 49_000 }); // 4,900 km, before the period
+    await trip(cookie, { tripDate: '2026-06-05', kmTenths: 2_000 }); // 200 km across the 5,000 km step
+    const files = await unzipRes(await pack(cookie, '2026-06-01', '2026-06-30'));
+    const rows = lines(text(files, 'trips.csv'));
+    expect(rows[0]).toContain('value');
+    const want = mileageValueCents(51_000, 2026, 'ON') - mileageValueCents(49_000, 2026, 'ON');
+    expect(rows[1]).toContain(dollars(want));
+  });
+
   it('trips, payments and deposits: in range only, text with a comma is quoted', async () => {
     const s = await seed();
     const files = await unzipRes(await pack(s.cookie));

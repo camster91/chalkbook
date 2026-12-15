@@ -45,6 +45,7 @@ beforeEach(() => {
     if (path === '/api/contacts') return json(200, clients);
     if (path === '/api/jobs') return json(200, jobs);
     if (path === '/api/documents' && method === 'POST') return json(201, doc);
+    if (path === '/api/documents/preview') return json(200, { taxLabel: 'HST', taxBp: 1300, subtotalCents: 10000, taxCents: 1300, totalCents: 11300 });
     if (path === '/api/documents/d1/send') return sendReply();
     if (path === '/api/documents/gone') return json(404, { error: 'not_found' });
     if (path === '/api/documents/d1' || path === '/api/documents/d2') return json(200, docFor(path));
@@ -92,9 +93,10 @@ describe('DocumentEditor', () => {
     fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Replace water heater' } });
     fireEvent.change(screen.getByLabelText('Unit price'), { target: { value: '100' } });
 
-    // The preview is a subtotal estimate only; it never shows tax or a total.
-    expect(screen.getByText(/Estimate/)).toBeTruthy();
-    expect(screen.queryByText('$13.01')).toBeNull();
+    // While typing, tax and the total come from the server's preview, never the browser's maths.
+    await waitFor(() => expect(screen.getByText('$113.00')).toBeTruthy());
+    expect(screen.getByText('$13.00')).toBeTruthy();
+    expect(posted.some((p) => p.url === '/api/documents/preview')).toBe(true);
     expect(screen.queryByText('$113.01')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
@@ -102,7 +104,7 @@ describe('DocumentEditor', () => {
     expect(screen.getByText('$13.01')).toBeTruthy();
     expect(screen.queryByText(/Estimate/)).toBeNull();
 
-    const body = posted.find((p) => p.method === 'POST')!.body as Record<string, unknown>;
+    const body = posted.find((p) => p.method === 'POST' && p.url === '/api/documents')!.body as Record<string, unknown>;
     expect(body).toMatchObject({ kind: 'invoice', clientId: 'c1', lines: [{ description: 'Replace water heater', qtyHundredths: 100, unitCents: 10000 }] });
     expect(body).not.toHaveProperty('taxCents');
     expect(body).not.toHaveProperty('totalCents');

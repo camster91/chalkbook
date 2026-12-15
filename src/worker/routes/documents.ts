@@ -4,7 +4,7 @@ import { loadLogo } from '../logo';
 import { renderDocumentPdf } from '../pdf';
 import { pdfResponse } from './public';
 import {
-  convertQuote, createDocument, documentView, getDocument, listDocuments, sendDocument, updateDocument, voidInvoice,
+  convertQuote, createDocument, documentView, getDocument, listDocuments, previewDocument, sendDocument, updateDocument, voidInvoice,
 } from '../services/documents';
 import { addPayment } from '../services/payments';
 import { actorOf, body, company, reply } from './util';
@@ -15,6 +15,9 @@ documentRoutes.get('/', async (c) => reply(c, await listDocuments(c.var.cdb, awa
 
 documentRoutes.post('/', async (c) =>
   reply(c, await createDocument(c.var.cdb, await company(c), await body(c), actorOf(c)), 201));
+
+// Reads only: not counted as a write (write-limit.ts).
+documentRoutes.post('/preview', async (c) => reply(c, await previewDocument(c.var.cdb, await company(c), await body(c))));
 
 documentRoutes.get('/:id', async (c) => reply(c, await getDocument(c.var.cdb, await company(c), c.req.param('id'))));
 

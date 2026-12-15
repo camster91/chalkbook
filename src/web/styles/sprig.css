@@ -357,3 +357,5 @@ ol.steps{padding-left:22px;margin:16px 0;display:flex;flex-direction:column;gap:
   .lines-table td.wrap-cell{display:block;font-weight:600}
   .lines-table td.wrap-cell::before{content:none}
 }
+/* Photo and file pickers: the browser's own button, styled like ours. */
+.sp-input[type="file"]::file-selector-button{min-height:36px;margin-right:12px;padding:0 14px;border:1px solid var(--sp-line);border-radius:var(--sp-radius-12);background:var(--sp-surface);color:var(--sp-text);font:inherit;font-weight:600;cursor:pointer}

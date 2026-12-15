@@ -136,6 +136,29 @@ function EditorForm({
     return q && u !== null ? sum + Math.floor((q * u + 50) / 100) : sum;
   }, 0);
 
+  // Tax and the total as the server would work them out, asked for once typing pauses.
+  const [preview, setPreview] = useState<Totals | null>(null);
+  const previewBody = (() => {
+    if (!clientId || !issueDate) return null;
+    const out = lines.map((l) => ({ description: l.description.trim() || 'Line', qtyHundredths: parseDecimal(l.qty, 2), unitCents: parseDollars(l.price) }));
+    if (out.some((l) => l.qtyHundredths === null || l.unitCents === null)) return null;
+    return JSON.stringify({ kind, clientId, jobId: jobId || null, issueDate, lines: out });
+  })();
+  useEffect(() => {
+    setPreview(null);
+    if (!previewBody) return;
+    let gone = false;
+    const t = setTimeout(() => {
+      api<Totals>('/api/documents/preview', { method: 'POST', body: JSON.parse(previewBody) })
+        .then((p) => !gone && setPreview(p))
+        .catch(() => {});
+    }, 400);
+    return () => {
+      gone = true;
+      clearTimeout(t);
+    };
+  }, [previewBody]);
+
   const setLine = (key: number, patch: Partial<LineDraft>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const focusFirstError = () =>
     requestAnimationFrame(() => form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
@@ -307,13 +330,17 @@ function EditorForm({
       </Field>
 
       {isGstOnly(taxProvince) && <Notice tone="warning">{GST_ONLY_NOTICE}</Notice>}
-      <div className="sp-panel sp-row estimate">
-        <div>
-          <b>Subtotal · CAD</b>
-          <small>Estimate before tax. Tax and the total are worked out when you save.</small>
+      {preview ? (
+        <SavedTotals d={preview} />
+      ) : (
+        <div className="sp-panel sp-row estimate">
+          <div>
+            <b>Subtotal · CAD</b>
+            <small>Choose a client and fill in each line to see the tax and total.</small>
+          </div>
+          <output className="sp-push sp-heading sp-num">{formatCents(estimate)}</output>
         </div>
-        <output className="sp-push sp-heading sp-num">{formatCents(estimate)}</output>
-      </div>
+      )}
       {problem && (
         <Notice tone="negative" alert>
           {problem}

@@ -14,7 +14,7 @@ import { longDate } from '../dates';
 import { Problem, unconfirmed, useLoad } from '../hooks';
 import { METHOD_LABELS } from '../labels';
 import { formatCents, parseDollars } from '../money';
-import type { Contact, Deposit, Doc } from '../types';
+import type { Contact, Deposit, Doc, Job } from '../types';
 
 // Money a client paid before there was an invoice. Held deposits count in no figure until they
 // are applied to an invoice, which turns them into a payment on it.
@@ -23,6 +23,8 @@ export function Deposits() {
   const deposits = useLoad<Deposit[]>('/api/deposits');
   const clients = useLoad<Contact[]>('/api/contacts?type=client');
   const invoices = useLoad<Doc[]>('/api/documents?kind=invoice');
+  const jobs = useLoad<Job[]>('/api/jobs');
+  const jobName = (id: string | null) => (id ? jobs.data?.find((j) => j.id === id)?.name : undefined);
   const [adding, setAdding] = useState(false);
   const [applying, setApplying] = useState<Deposit | null>(null);
   const [removing, setRemoving] = useState<Deposit | null>(null);
@@ -98,6 +100,7 @@ export function Deposits() {
                   <tr key={d.id}>
                     <td>
                       <b>{name(d.clientId)}</b> {unconfirmed(d) && <AiBadge />}
+                      {jobName(d.jobId) && <small className="muted"> · {jobName(d.jobId)}</small>}
                     </td>
                     <td>{longDate(d.receivedDate)}</td>
                     <td>{METHOD_LABELS[d.method] ?? d.method}</td>
@@ -182,14 +185,17 @@ export function Deposits() {
 
 function DepositForm({ clients, onClose, onSaved }: { clients: Contact[]; onClose: () => void; onSaved: () => void }) {
   const company = useCompany();
+  const jobs = useLoad<Job[]>('/api/jobs');
   const [clientId, setClientId] = useState('');
+  const [jobId, setJobId] = useState('');
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(todayFor(company));
   const [method, setMethod] = useState('etransfer');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
-  useFormChanges([clientId, amount, date, method], busy);
+  useFormChanges([clientId, jobId, amount, date, method], busy);
+  const clientJobs = (jobs.data ?? []).filter((j) => j.clientId === clientId);
   const cancel = useDialogClose(onClose);
 
   async function submit(e: FormEvent) {
@@ -205,7 +211,7 @@ function DepositForm({ clients, onClose, onSaved }: { clients: Contact[]; onClos
     if (Object.keys(found).length) return;
     setBusy(true);
     try {
-      await api('/api/deposits', { method: 'POST', body: { clientId, amountCents: cents, receivedDate: date, method } });
+      await api('/api/deposits', { method: 'POST', body: { clientId, jobId: jobId || null, amountCents: cents, receivedDate: date, method } });
       onSaved();
       onClose();
     } catch (err) {
@@ -219,7 +225,15 @@ function DepositForm({ clients, onClose, onSaved }: { clients: Contact[]; onClos
   return (
     <form className="sp-stack" style={{ gap: 16 }} noValidate onSubmit={submit}>
       <Field label="Client" error={errors.clientId}>
-        <select className="sp-input" value={clientId} data-autofocus onChange={(e) => setClientId(e.target.value)}>
+        <select
+          className="sp-input"
+          value={clientId}
+          data-autofocus
+          onChange={(e) => {
+            setClientId(e.target.value);
+            setJobId('');
+          }}
+        >
           <option value="">Choose…</option>
           {clients.map((c) => (
             <option key={c.id} value={c.id}>
@@ -228,6 +242,18 @@ function DepositForm({ clients, onClose, onSaved }: { clients: Contact[]; onClos
           ))}
         </select>
       </Field>
+      {clientJobs.length > 0 && (
+        <Field label="Job (optional)" hint="Helps tell deposits apart when a client has more than one job.">
+          <select className="sp-input" value={jobId} onChange={(e) => setJobId(e.target.value)}>
+            <option value="">No job</option>
+            {clientJobs.map((j) => (
+              <option key={j.id} value={j.id}>
+                {j.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
       <Field label="Amount (CAD)" error={errors.amount}>
         <input className="sp-input" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
       </Field>

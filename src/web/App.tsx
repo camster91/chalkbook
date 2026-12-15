@@ -11,6 +11,7 @@ import { SearchDialog } from './components/SearchDialog';
 import { Sidebar } from './components/Sidebar';
 import { ToastProvider } from './components/Toast';
 import { Topbar } from './components/Topbar';
+import { usePublicInfo } from './publicInfo';
 // The signed-in screens load in their own bundle, so sign-in and the legal pages stay small.
 const named = <K extends string>(load: () => Promise<Record<K, React.ComponentType<never>>>, name: K) =>
   lazy(async () => ({ default: (await load())[name] as React.ComponentType }));
@@ -171,13 +172,7 @@ function Shell() {
         <SearchDialog open={open === 'search'} onClose={close} />
         <NotificationsMenu open={open === 'notifications'} onClose={close} onSeen={seen} />
         <Dialog open={open === 'help'} title="Help" onClose={close}>
-          <p style={{ lineHeight: 1.6 }}>
-            Press {navigator.userAgent.includes('Mac') ? '⌘' : 'Ctrl'} + K to search clients, invoices, jobs and expenses.
-            Choose a bar in Cash flow to see that month’s exact numbers, or show the chart as a table.
-          </p>
-          <p style={{ lineHeight: 1.6, marginTop: 12 }}>
-            {APP_NAME} is a bookkeeping tool. Check your numbers before you file.
-          </p>
+          <HelpAnswers />
         </Dialog>
         <Dialog open={open === 'account'} title="Account" onClose={close}>
           <p className="sp-muted" style={{ overflowWrap: 'anywhere' }}>
@@ -196,6 +191,41 @@ function Shell() {
         </Dialog>
       </CompanyContext.Provider>
     </SessionContext.Provider>
+  );
+}
+
+// Five short "how do I" answers, the search shortcut, and the support address when there is one.
+const HOW: [string, string][] = [
+  ['Send an invoice', 'Open it and press Send to client. Then copy the link or download the PDF and send it to your client.'],
+  ['Take a deposit', 'Invoices → Deposits → Record deposit. When you send that client’s invoice, tick the deposit to take it off.'],
+  ['Snap a receipt', 'Expenses → Snap receipt. Take a photo, enter the total and the GST/HST on it, pick a category, and save.'],
+  ['File GST/HST', 'Reports → GST/HST shows what you collected, what you can claim back and the net to pay for each filing period.'],
+  ['Give my bookkeeper what they need', 'Reports → GST/HST or Year end → Download bookkeeper pack. It is one zip with plain CSV files and your receipts.'],
+];
+
+function HelpAnswers() {
+  const { supportEmail } = usePublicInfo();
+  return (
+    <div className="sp-stack" style={{ gap: 12 }}>
+      {HOW.map(([q, a]) => (
+        <div key={q}>
+          <b>{q}</b>
+          <p style={{ lineHeight: 1.6 }}>{a}</p>
+        </div>
+      ))}
+      <p className="muted" style={{ lineHeight: 1.6 }}>
+        Press {navigator.userAgent.includes('Mac') ? '⌘' : 'Ctrl'} + K to search clients, invoices, jobs and expenses.
+        {supportEmail && (
+          <>
+            {' '}
+            Still stuck? Email <a href={`mailto:${supportEmail}`}>{supportEmail}</a>.
+          </>
+        )}
+      </p>
+      <p className="muted" style={{ lineHeight: 1.6 }}>
+        {APP_NAME} is a bookkeeping tool. Check your numbers before you file.
+      </p>
+    </div>
   );
 }
 

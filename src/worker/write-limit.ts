@@ -36,7 +36,9 @@ export async function countWrite(db: D1Database, companyId: string, now: number 
 export const limitWrites = createMiddleware<AppEnv>(async (c, next) => {
   const method = c.req.method;
   const companyId = c.var.user?.companyId;
-  if (method === 'GET' || method === 'HEAD' || !companyId || c.req.path.startsWith('/api/admin/') || c.req.path === '/api/admin') {
+  // The document preview only works out totals (nothing is stored), so typing never uses up the limit.
+  const readOnly = c.req.path === '/api/documents/preview';
+  if (method === 'GET' || method === 'HEAD' || readOnly || !companyId || c.req.path.startsWith('/api/admin/') || c.req.path === '/api/admin') {
     return next();
   }
   const retryAfter = await countWrite(c.env.DB, companyId);

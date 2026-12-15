@@ -1,3 +1,4 @@
+import { mileageValueCents } from '../tax/mileage';
 // The bookkeeper pack (one period, plain CSV with a README of its columns, plus receipts) and the
 // full download (every company table as CSV, every receipt and the logo). Both are zip streams.
 // Every query goes through companyDb. R2 keys are checked against this company's own prefix
@@ -111,6 +112,7 @@ const TRIPS: FileSpec = {
     col('trip_date', 'the date of the trip'),
     col('job', 'the job name, if any'),
     col('km', 'kilometres driven'),
+    col('value', 'what the trip is worth at the CRA per-km rate for that year, in CAD (the rate drops after 5,000 km in a year, counted from January 1)'),
     col('note', 'your note'),
     ADDED_BY,
     CONFIRMED,
@@ -242,7 +244,8 @@ export async function buildPack(
       r.received_date, r.client, r.job, money(r.amount_cents), r.method, r.applied, r.entered_by, confirmed(r),
     ]));
 
-    const trips = await cdb.all<{
+    // From January 1 of the first year, so each trip's value knows the km already driven that year.
+    const allTrips = await cdb.all<{
       trip_date: string; job: string | null; km_tenths: number; note: string | null; entered_by: string;
       confirmed_at: string | null;
     }>(
@@ -250,11 +253,21 @@ export async function buildPack(
        FROM trips t LEFT JOIN jobs j ON j.id = t.job_id AND j.company_id = ?1
        WHERE t.company_id = ?1 AND t.removed_at IS NULL AND t.trip_date >= ?2 AND t.trip_date <= ?3
        ORDER BY t.trip_date, t.rowid`,
-      from,
+      `${from.slice(0, 4)}-01-01`,
       to,
     );
+    // A trip's value is the year's value after it minus the value before it, so the values add up
+    // to the yearly figure exactly, whichever side of 5,000 km a trip falls.
+    const sofar = new Map<number, number>();
+    const trips = allTrips.map((r) => {
+      const y = Number(r.trip_date.slice(0, 4));
+      const before = sofar.get(y) ?? 0;
+      sofar.set(y, before + r.km_tenths);
+      const value = mileageValueCents(before + r.km_tenths, y, company.province) - mileageValueCents(before, y, company.province);
+      return { ...r, value };
+    }).filter((r) => r.trip_date >= from);
     await zip.text(TRIPS.name, csv(TRIPS, trips, (r) => [
-      r.trip_date, r.job, km(r.km_tenths), r.note, r.entered_by, confirmed(r),
+      r.trip_date, r.job, km(r.km_tenths), money(r.value), r.note, r.entered_by, confirmed(r),
     ]));
 
     const subRows: { year: number; name: string; ex: number; incl: number; slip: boolean }[] = [];

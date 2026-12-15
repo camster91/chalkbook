@@ -300,3 +300,20 @@ describe('minor m8: a quoted job becomes active when its first invoice is sent',
     expect((await j(await api(`/api/jobs/${job.id}`, get(cookie)))).status).toBe('done');
   });
 });
+
+describe('minor m14: the editor can show tax and total before saving', () => {
+  it('POST /api/documents/preview works out totals like a save, saves nothing, and is not counted as a write', async () => {
+    const { cookie, companyId } = await signUp();
+    const client = await newClient(cookie);
+    const body = { kind: 'invoice', clientId: client.id, issueDate: '2026-06-01', lines: [line(5_000), line(50, 100, 'Odd')] };
+    const writes = async () =>
+      (await env.DB.prepare(`SELECT COALESCE(SUM(count), 0) AS n FROM rate_limits WHERE key = ?1`).bind(`writes:${companyId}`).first<{ n: number }>())!.n;
+    const before = await writes();
+    const res = await api('/api/documents/preview', post(body, cookie));
+    expect(res.status).toBe(200);
+    expect(await j(res)).toEqual({ taxLabel: 'HST', taxBp: 1300, subtotalCents: 5_050, taxCents: 657, totalCents: 5_707 });
+    expect((await j(await api('/api/documents', get(cookie)))).length).toBe(0);
+    expect((await api('/api/documents/preview', post({ ...body, clientId: 'nope' }, cookie))).status).toBe(422);
+    expect(await writes()).toBe(before);
+  });
+});

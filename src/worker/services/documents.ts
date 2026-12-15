@@ -483,6 +483,16 @@ export async function createDocument(
   return getDocument(cdb, company, res.value, now);
 }
 
+// POST /api/documents/preview: the totals a save would work out, without saving anything, so
+// the editor can show tax and the total as the owner types (the browser never does tax maths).
+export async function previewDocument(cdb: CompanyDb, company: CompanyRow, input: unknown): Promise<Result<Totals>> {
+  const b = asBody(input);
+  if (isFail(b)) return fail(b);
+  const v = await checkInput(cdb, company, b);
+  if (isFail(v)) return fail(v);
+  return ok(totalsOf(v));
+}
+
 // An invoice is editable only as a draft; a quote until it is accepted or declined.
 const EDITABLE: Record<DocKind, DocStatus[]> = { invoice: ['draft'], quote: ['draft', 'sent'] };
 const sqlList = (xs: string[]) => xs.map((x) => `'${x}'`).join(', ');
