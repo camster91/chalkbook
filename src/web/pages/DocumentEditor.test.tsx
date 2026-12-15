@@ -331,3 +331,25 @@ describe('Turn into invoice', () => {
     expect(converts).toBe(1);
   });
 });
+
+describe('editing a sent quote', () => {
+  it('says it was saved, not that it is a draft that has not been sent', async () => {
+    const quote = { ...doc, id: 'q1', kind: 'quote', number: 'Q-0003', status: 'sent', displayStatus: 'Sent' };
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const path = url.split('?')[0];
+      if (path === '/api/contacts') return json(200, [client]);
+      if (path === '/api/documents/q1' && init?.method === 'PATCH') return json(200, quote);
+      return json(200, []);
+    }));
+    render(
+      <MemoryRouter>
+        <DocumentEditor open kind="quote" doc={quote as never} onClose={() => {}} />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Maple Homes' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(screen.getByText(/Saved: Q-0003/)).toBeTruthy());
+    expect(screen.queryByText(/Saved as a draft/)).toBeNull();
+    expect(screen.queryByText(/Nothing has been sent/)).toBeNull();
+  });
+});

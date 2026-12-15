@@ -220,7 +220,9 @@ function EditorForm({
     return (
       <div className="sp-stack editor-done">
         <Notice tone="positive">
-          Saved as a draft: {saved.number}. Nothing has been sent to {saved.clientName} yet.
+          {saved.status === 'draft'
+            ? `Saved as a draft: ${saved.number}. Nothing has been sent to ${saved.clientName} yet.`
+            : `Saved: ${saved.number}. ${saved.clientName} sees the changes on their link.`}
         </Notice>
         <SavedTotals d={saved} />
         <div className="sp-row">
@@ -359,7 +361,7 @@ function EditorForm({
           Cancel
         </button>
         <button type="submit" className="sp-button sp-push" aria-busy={busy} disabled={busy}>
-          Save draft
+          {doc && doc.status !== 'draft' ? 'Save changes' : 'Save draft'}
         </button>
       </div>
     </form>
