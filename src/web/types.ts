@@ -52,6 +52,11 @@ export interface Contact {
   email: string | null;
   phone: string | null;
   province: string | null;
+  businessNumber?: string | null;
+  addressLine1?: string | null;
+  addressLine2?: string | null;
+  city?: string | null;
+  postalCode?: string | null;
 }
 
 export interface Job {
@@ -61,6 +66,7 @@ export interface Job {
   province: string;
   status: 'quoted' | 'active' | 'done';
   profitCents: number;
+  address?: string | null;
 }
 
 export interface Expense {

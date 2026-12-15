@@ -14,8 +14,9 @@ import { subTotals } from '../tax/t5018';
 import type { CompanyDb } from '../tenant';
 import { csvHeader, csvRow, EOL, km, money, percent, yesNo, type Cell } from './csv';
 import { zipStream, type ZipWriter } from './zip';
+import { CHECK_NOTICE } from '../../shared/notices';
 
-export const NOTICE = `Check these numbers before you file. ${APP_NAME} is a tool, not a licensed accountant.`;
+export const NOTICE = CHECK_NOTICE;
 const SLUG = APP_NAME.toLowerCase();
 export const packFilename = (from: string, to: string) => `${SLUG}-pack-${from}-to-${to}.zip`;
 export const fullFilename = (date: string) => `${SLUG}-records-${date}.zip`;

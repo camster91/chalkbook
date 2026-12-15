@@ -5,13 +5,9 @@ import { GST_ONLY_NOTICE } from '../../shared/notices';
 import { api, ApiError, errorMessage } from '../api';
 import { Field } from '../components/Field';
 import { Notice } from '../components/Notice';
-import { MONTHS } from '../dates';
+import { FULL_MONTHS, MONTHS } from '../dates';
 import { isGstOnly, PROVINCE_NAMES, SIGNUP_PROVINCES } from '../provinces';
 
-const FULL_MONTHS = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
-];
 const GST_NUMBER = /^\d{9}RT\d{4}$/;
 
 type Errors = Partial<Record<'name' | 'province' | 'gstNumber' | 'gstRegisteredFrom', string>>;
