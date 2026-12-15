@@ -170,7 +170,13 @@ function ExpenseList() {
               {rows.map((e) => {
                 const title = e.sellerName || CATEGORY_LABELS[e.category] || 'Expense';
                 return (
-                  <button key={e.id} type="button" className="entry" onClick={() => navigate(`/expenses/${e.id}`)}>
+                  <button
+                    key={e.id}
+                    type="button"
+                    className="entry"
+                    aria-label={`${title}, ${longDate(e.expenseDate)}, ${formatCents(e.totalCents)}${e.flags.length ? ', needs attention' : ''}${unconfirmed(e) ? ', added by AI' : ''}`}
+                    onClick={() => navigate(`/expenses/${e.id}`)}
+                  >
                     <div className="who">
                       <Tile name={title} />
                       <div>
@@ -315,7 +321,13 @@ function Trips() {
         ) : (
           <div className="entries">
             {trips.data.map((t) => (
-              <button key={t.id} type="button" className="entry" onClick={() => setOpen(t)}>
+              <button
+                key={t.id}
+                type="button"
+                className="entry"
+                aria-label={`${t.note || jobName(t.jobId) || 'Trip'}, ${longDate(t.tripDate)}, ${formatDecimal(t.kmTenths, 1)} km${unconfirmed(t) ? ', added by AI' : ''}`}
+                onClick={() => setOpen(t)}
+              >
                 <div className="who">
                   <div>
                     {t.note || jobName(t.jobId) || 'Trip'}

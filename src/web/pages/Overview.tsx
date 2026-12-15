@@ -273,7 +273,7 @@ export function Overview({ companyName }: { companyName: string }) {
               {o.overdueCents > 0 && <p className="overdue">{formatCents(o.overdueCents)} of it is overdue</p>}
             </>
           ) : (
-            <div className="amount" aria-label="Loading">
+            <div className="amount" role="status" aria-label="Loading">
               …
             </div>
           )}

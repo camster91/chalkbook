@@ -54,7 +54,7 @@ function DocumentPage({ id }: { id: string }) {
     );
   }
   if (res.error) return <Problem text={res.error} retry={res.retry} />;
-  if (!d || d.id !== id) return <div className="sp-skeleton" style={{ height: 200 }} aria-label="Loading" />;
+  if (!d || d.id !== id) return <div className="sp-skeleton" style={{ height: 200 }} role="status" aria-label="Loading" />;
 
   const link = `${window.location.origin}/d/${d.publicToken}`;
   const isInvoice = d.kind === 'invoice';

@@ -34,7 +34,7 @@ export function NotificationsMenu({ open, onClose, onSeen }: { open: boolean; on
     <Dialog open={open} title="Notifications" onClose={onClose}>
       {problem && <Notice tone="negative">{problem}</Notice>}
       {!problem && items === null && (
-        <div className="skel" aria-label="Loading">
+        <div className="skel" role="status" aria-label="Loading">
           <div className="sp-skeleton" />
           <div className="sp-skeleton" />
         </div>

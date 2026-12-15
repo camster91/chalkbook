@@ -396,3 +396,17 @@ describe('DocumentView wording and the client link', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });
+
+describe('loading', () => {
+  it('a loading invoice is announced as Loading', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
+    render(
+      <MemoryRouter initialEntries={['/invoices/x']}>
+        <Routes>
+          <Route path="/invoices/:id" element={<DocumentView />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('status', { name: 'Loading' })).toBeTruthy();
+  });
+});

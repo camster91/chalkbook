@@ -196,3 +196,11 @@ describe('?new=1', () => {
     expect(where).not.toContain('new=1');
   });
 });
+
+describe('row names for screen readers', () => {
+  it('an expense row is named by seller, date and total, and says when it needs attention', async () => {
+    renderIt();
+    const row = await screen.findByRole('button', { name: /^Home Depot, .*2026, \$452\.00, needs attention, added by AI$/ });
+    expect(row).toBeTruthy();
+  });
+});

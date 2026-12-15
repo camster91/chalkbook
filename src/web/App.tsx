@@ -145,7 +145,7 @@ function Shell() {
   if (!me) {
     return (
       <div className="centred" aria-busy="true">
-        <span className="sp-spinner" aria-label="Loading" />
+        <span className="sp-spinner" role="status" aria-label="Loading" />
       </div>
     );
   }
@@ -165,7 +165,7 @@ function Shell() {
             onProfile={() => setOpen('account')}
           />
           <main className="wrap" id="main">
-            <Suspense fallback={<div className="sp-skeleton" style={{ height: 200 }} aria-label="Loading" />}>
+            <Suspense fallback={<div className="sp-skeleton" style={{ height: 200 }} role="status" aria-label="Loading" />}>
               <Outlet context={{ companyName }} />
             </Suspense>
           </main>
