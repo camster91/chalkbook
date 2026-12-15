@@ -105,10 +105,14 @@ async function walkScreens(page, email) {
   await page.getByRole('button', { name: 'Turn into invoice' }).click();
   await page.getByRole('heading', { name: 'Invoice INV-0001' }).waitFor();
   await page.getByText('$1,356.00').first().waitFor(); // $1,200 + 13% HST, from the server
-  await page.getByRole('button', { name: 'Mark as sent' }).click();
-  await dialog().getByRole('button', { name: 'Mark as sent' }).click();
+  await page.getByRole('button', { name: 'Send to client' }).click();
+  await dialog().getByText('$1,356.00').waitFor(); // the final total, from the server's send preview
+  await dialog().getByRole('button', { name: 'Send to client' }).click();
+  await dialog().getByText(/Copy the link or download the PDF and send it to your client/).waitFor();
+  await dialog().getByRole('link', { name: 'Download PDF' }).waitFor();
+  await dialog().getByRole('button', { name: 'Done' }).click();
   await page.locator('.sp-badge', { hasText: 'Pending' }).waitFor();
-  step('quote converted to INV-0001 and sent');
+  step('quote converted to INV-0001 and sent with Send to client (final total shown, link and PDF offered)');
 
   await page.getByRole('button', { name: 'Copy client link' }).click();
   await page.getByText('Client link copied.').waitFor();
@@ -121,7 +125,7 @@ async function walkScreens(page, email) {
   await client.close();
   step('client link copied and opened');
 
-  await page.getByRole('button', { name: 'Mark paid' }).click();
+  await page.getByRole('button', { name: 'Record payment' }).click();
   await dialog().getByRole('button', { name: 'Record payment' }).click();
   await page.locator('.sp-badge', { hasText: 'Paid' }).waitFor();
   step('payment recorded; invoice Paid');
@@ -155,9 +159,16 @@ async function walkScreens(page, email) {
   if ((await form.getByLabel('Total paid (CAD)').inputValue()) !== '46.00') fail('the edited total was lost');
   const focused = await page.evaluate(() => document.activeElement?.textContent?.trim());
   if (focused !== 'Remove') fail(`focus went to "${focused}", not back to Remove`);
+  // The edit is unsaved, so Cancel asks before throwing it away.
+  let asked = '';
+  page.once('dialog', (d) => {
+    asked = d.message();
+    void d.accept();
+  });
   await form.getByRole('button', { name: 'Cancel' }).click();
   await form.waitFor({ state: 'detached' });
-  step('Escape in the nested confirm closed only the confirm; edit kept, focus back on Remove');
+  if (!/Discard your changes/.test(asked)) fail(`Cancel with typed changes did not ask first (got "${asked}")`);
+  step('Escape in the nested confirm closed only the confirm; edit kept, focus back on Remove; Cancel asked before discarding');
 
   await page.getByRole('tab', { name: 'Trips' }).click();
   await page.getByRole('button', { name: 'Log trip' }).click();
@@ -193,8 +204,7 @@ async function walkScreens(page, email) {
   await hst.getByText('Check these numbers before you file. Sprig is a tool, not a licensed accountant.').waitFor();
   step('GST/HST summary for the current period shows the server figures and the notice');
 
-  await page.getByRole('tab', { name: 'Bookkeeper pack' }).click();
-  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Download pack' }).click()]);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Download bookkeeper pack' }).click()]);
   const zip = readFileSync(await download.path());
   if (zip.subarray(0, 2).toString() !== 'PK' || !download.suggestedFilename().endsWith('.zip')) fail(`pack is not a zip: ${download.suggestedFilename()}`);
   step(`bookkeeper pack downloaded (${download.suggestedFilename()}, ${zip.length} bytes)`);
@@ -242,11 +252,8 @@ async function screenshots(page, dir) {
     ['clients', '/clients'],
     ['subcontractors', '/clients?type=sub'],
     ['client-detail', `/clients/${client.id}`],
-    ['reports-cashflow', '/reports'],
     ['reports-hst', '/reports?tab=hst'],
-    ['reports-mileage', '/reports?tab=mileage'],
-    ['reports-subs', '/reports?tab=subs'],
-    ['reports-pack', '/reports?tab=pack'],
+    ['reports-year', '/reports?tab=year'],
     ['settings', '/settings'],
     ['to-confirm', '/to-confirm'],
     ['admin', '/admin'],
@@ -319,6 +326,7 @@ try {
   await page.getByLabel('Business name').fill('Smoke Test Plumbing');
   await page.getByLabel('Province or territory').selectOption('ON');
   await page.getByRole('switch', { name: 'Registered for GST/HST' }).check();
+  await page.getByLabel('GST/HST number').fill('123456789RT0001');
   await page.getByLabel('Registered from').fill('2025-01-01');
   await page.getByRole('button', { name: /^Start using/ }).click();
   await page.waitForURL(`${BASE}/`);

@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { createMemoryRouter, Link, RouterProvider } from 'react-router';
+import { createMemoryRouter, Link, RouterProvider, useNavigate } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { UnsavedGuard, useGuardedClose } from './unsaved';
 
@@ -82,5 +82,41 @@ describe('unsaved changes', () => {
     fireEvent.click(screen.getByText('Close'));
     expect(ask).toHaveBeenCalledTimes(1);
     expect(closed).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('closing a dirty form that then navigates', () => {
+  it('asks once, not twice', async () => {
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    function Page() {
+      const [text, setText] = useState('');
+      const navigate = useNavigate();
+      const close = useGuardedClose(text !== '', () => navigate('/other'));
+      return (
+        <>
+          <UnsavedGuard when={text !== ''} />
+          <label>
+            Name
+            <input value={text} onChange={(e) => setText(e.target.value)} />
+          </label>
+          <button onClick={close}>Cancel</button>
+        </>
+      );
+    }
+    render(
+      <RouterProvider
+        router={createMemoryRouter(
+          [
+            { path: '/', element: <Page /> },
+            { path: '/other', element: <p>Other page</p> },
+          ],
+          { initialEntries: ['/'] },
+        )}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Ann' } });
+    await act(async () => fireEvent.click(screen.getByText('Cancel')));
+    expect(screen.getByText('Other page')).toBeTruthy();
+    expect(ask).toHaveBeenCalledTimes(1);
   });
 });

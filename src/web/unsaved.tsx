@@ -5,6 +5,11 @@ import { UNSAFE_DataRouterContext, useBlocker } from 'react-router';
 
 export const DISCARD_MESSAGE = 'Discard your changes? What you typed will be lost.';
 
+// Once the person has agreed to discard (closing a form's dialog), a navigation that the close
+// itself starts goes ahead without asking a second time.
+let agreedAt = 0;
+const justAgreed = () => Date.now() - agreedAt < 1000;
+
 function useBeforeUnload(when: boolean) {
   useEffect(() => {
     if (!when) return;
@@ -22,7 +27,7 @@ function BlockNavigation({ when }: { when: boolean }) {
   const blocker = useBlocker(when);
   useEffect(() => {
     if (blocker.state !== 'blocked') return;
-    if (window.confirm(DISCARD_MESSAGE)) blocker.proceed();
+    if (justAgreed() || window.confirm(DISCARD_MESSAGE)) blocker.proceed();
     else blocker.reset();
   }, [blocker]);
   return null;
@@ -40,7 +45,10 @@ export function UnsavedGuard({ when }: { when: boolean }) {
 /** A close handler for a form's dialog (Cancel, ×, Escape, backdrop) that asks first when dirty. */
 export function useGuardedClose(dirty: boolean, onClose: () => void): () => void {
   return useCallback(() => {
-    if (dirty && !window.confirm(DISCARD_MESSAGE)) return;
+    if (dirty) {
+      if (!window.confirm(DISCARD_MESSAGE)) return;
+      agreedAt = Date.now();
+    }
     onClose();
   }, [dirty, onClose]);
 }
