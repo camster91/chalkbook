@@ -277,6 +277,26 @@ describe('delete account', () => {
     (await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE company_id = ?1`).bind(companyId).first<{ n: number }>())!.n;
   const r2Keys = async (prefix: string) => (await env.RECEIPTS.list({ prefix })).objects.map((o) => o.key);
 
+  it('the only admin cannot delete while other users exist (409 last_admin); alone, they can', async () => {
+    const admin = await signUp({ isAdmin: true });
+    const other = await signUp();
+    const res = await remove(admin.cookie, 'Test Co');
+    expect(res.status).toBe(409);
+    expect(await j(res)).toEqual({ error: 'last_admin' });
+    expect((await api('/api/company', get(admin.cookie))).status).toBe(200);
+    // The other (non-admin) user can delete their own account.
+    expect((await remove(other.cookie, 'Test Co')).status).toBe(200);
+    // Now the admin is the only user at all, so they can leave.
+    expect((await remove(admin.cookie, 'Test Co')).status).toBe(200);
+    expect(await env.DB.prepare(`SELECT COUNT(*) AS n FROM users`).first('n')).toBe(0);
+  });
+
+  it('an admin with another admin can delete', async () => {
+    const a = await signUp({ isAdmin: true });
+    await signUp({ isAdmin: true });
+    expect((await remove(a.cookie, 'Test Co')).status).toBe(200);
+  });
+
   it('a wrong or missing name is 422 and nothing is deleted', async () => {
     const s = await seed();
     expect((await remove(s.cookie, 'test co')).status).toBe(422);

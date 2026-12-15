@@ -72,6 +72,19 @@ describe('Settings', () => {
     expect(calls.find((c) => c.method === 'DELETE')).toEqual({ url: '/api/account', method: 'DELETE', body: { confirmName: 'Maple Plumbing' } });
   });
 
+  it('Delete account explains when the only admin cannot leave', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/account' && init?.method === 'DELETE') return json(409, { error: 'last_admin' });
+      return json(200, []);
+    }));
+    renderIt(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete account…' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText(/Type Maple Plumbing to confirm/), { target: { value: 'Maple Plumbing' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete everything' }));
+    await waitFor(() => expect(within(dialog).getByText(/only admin/)).toBeTruthy());
+  });
+
   it('shows the MCP address, the data sentence and the connections list', async () => {
     renderIt();
     expect(screen.getByText(`${location.origin}/mcp`)).toBeTruthy();

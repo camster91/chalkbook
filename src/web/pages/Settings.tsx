@@ -534,7 +534,13 @@ function DeleteAccount({ open, name, onClose }: { open: boolean; name: string; o
       await api('/api/account', { method: 'DELETE', body: { confirmName: typed } });
       navigate('/signin', { replace: true });
     } catch (err) {
-      setProblem(err instanceof ApiError && err.field === 'confirmName' ? 'The name does not match. Type it exactly as shown.' : errorMessage(err));
+      setProblem(
+        err instanceof ApiError && err.field === 'confirmName'
+          ? 'The name does not match. Type it exactly as shown.'
+          : err instanceof ApiError && err.error === 'last_admin'
+            ? `You are the only admin of this ${APP_NAME}, and other people use it. Your account cannot be deleted while they do, because nobody would be left to run Admin.`
+            : errorMessage(err),
+      );
       setBusy(false);
     }
   }
