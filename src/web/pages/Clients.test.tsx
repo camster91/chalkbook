@@ -50,7 +50,7 @@ describe('Clients CSV import', () => {
     expect(screen.getByText('Row 3: a contact with this name is already in your list')).toBeTruthy();
     expect(screen.getByText('Row 5: the email address isn’t valid')).toBeTruthy();
     expect(screen.getByText('Row 6: the business number isn’t valid')).toBeTruthy();
-    expect(screen.getByText('Row 7: the postal code isn’t valid')).toBeTruthy();
+    expect(screen.getByText('Row 7: the postal code isn’t a Canadian one, like M4K 1N2')).toBeTruthy();
     expect(screen.getByText('Row 8: something new')).toBeTruthy();
     expect(sent).toEqual([{ url: '/api/contacts/import', method: 'POST', body: { csv } }]);
   });

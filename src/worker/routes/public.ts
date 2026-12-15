@@ -1,5 +1,6 @@
 // The client's link to a quote or invoice: no sign-in, found by its random token.
 import { Hono } from 'hono';
+import { APP_NAME } from '../../shared/brand';
 import type { AppEnv } from '../auth/session';
 import { loadCompany, type CompanyRow } from '../company';
 import { addressLines, formatCents, formatQty, formatRate } from '../format';
@@ -26,8 +27,17 @@ export function escapeHtml(s: string): string {
     .replace(/'/g, '&#39;');
 }
 
+// Same plain page as a bad upload link, so a client sees the app's name and a readable message.
+const NOT_FOUND_HTML =
+  '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+  '<title>Link not valid</title></head>' +
+  '<body style="font-family:system-ui,sans-serif;max-width:28rem;margin:3rem auto;padding:0 1rem;line-height:1.5">' +
+  `<h1 style="font-size:1.4rem">${escapeHtml(APP_NAME)}</h1>` +
+  '<p>This link is not valid. It may have been mistyped or replaced by a newer one. Ask the sender for a new link.</p>' +
+  '</body></html>';
+
 const notFound = () =>
-  new Response('<!doctype html><title>Not found</title><p>This link is not valid.</p>', {
+  new Response(NOT_FOUND_HTML, {
     status: 404,
     headers: { 'content-type': 'text/html; charset=utf-8', ...PRIVATE, ...HTML_SECURITY_HEADERS },
   });

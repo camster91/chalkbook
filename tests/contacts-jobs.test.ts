@@ -93,6 +93,22 @@ describe('contacts', () => {
     }
   });
 
+  it('phone needs digits; postal code must be Canadian and is tidied', async () => {
+    const { cookie } = await signUp();
+    expect((await newContact(cookie, { name: 'a', phone: '(613) 555-0100 ext. 4' })).body.phone).toBe('(613) 555-0100 ext. 4');
+    expect((await newContact(cookie, { name: 'b', postalCode: 'm4k1n2' })).body.postalCode).toBe('M4K 1N2');
+    for (const phone of ['abc', '12', 'call me']) {
+      const { res, body } = await newContact(cookie, { name: 'c', phone });
+      expect(res.status, phone).toBe(422);
+      expect(body).toMatchObject({ error: 'invalid_input', field: 'phone' });
+    }
+    for (const postalCode of ['12345', 'M4K', 'ABC DEF']) {
+      const { res, body } = await newContact(cookie, { name: 'd', postalCode });
+      expect(res.status, postalCode).toBe(422);
+      expect(body).toMatchObject({ error: 'invalid_input', field: 'postalCode' });
+    }
+  });
+
   it('a body with sin is 422 sin_not_accepted and nothing is stored', async () => {
     const { cookie } = await signUp();
     for (const key of [

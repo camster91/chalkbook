@@ -610,6 +610,9 @@ describe('public link', () => {
     expect((await api(`/d/${'A'.repeat(32)}`)).status).toBe(404);
     expect((await api('/d/short')).status).toBe(404);
     expect((await api(`/d/${draft.publicToken}x`)).status).toBe(404);
+    const page = await (await api('/d/short')).text();
+    expect(page).toContain('<meta name="viewport"');
+    expect(page).toContain('This link is not valid.');
   });
 
   for (const payload of ['<script>alert(1)</script>', '"><img src=x onerror=alert(1)>']) {

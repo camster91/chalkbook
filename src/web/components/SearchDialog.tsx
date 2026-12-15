@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { api, errorMessage } from '../api';
 import { formatCents } from '../money';
 import { Dialog } from './Dialog';
@@ -30,7 +30,11 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
   const [q, setQ] = useState('');
   const [results, setResults] = useState<Result[] | null>(null);
   const [problem, setProblem] = useState('');
+  // The highlighted result: Enter opens it, the arrow keys move it. New results start at the top.
+  const [active, setActive] = useState(0);
   const inputId = useId();
+  const navigate = useNavigate();
+  useEffect(() => setActive(0), [results]);
 
   useEffect(() => {
     if (!open) {
@@ -81,8 +85,21 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
             if (e.key === 'Escape') {
               e.preventDefault();
               onClose();
+              return;
+            }
+            const count = problem ? 0 : (results?.length ?? 0);
+            if (count === 0) return;
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault();
+              setActive((i) => (i + (e.key === 'ArrowDown' ? 1 : count - 1)) % count);
+            } else if (e.key === 'Enter') {
+              e.preventDefault();
+              const r = results![Math.min(active, count - 1)];
+              onClose();
+              navigate(KIND[r.kind][1] + r.id);
             }
           }}
+          aria-activedescendant={results?.length && !problem ? `${inputId}-r${active}` : undefined}
         />
       </div>
       <div className="results" aria-live="polite">
@@ -90,8 +107,16 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
         {!problem && q.trim().length > 0 && q.trim().length < MIN && <p className="sp-muted">Type at least two letters.</p>}
         {!problem && results?.length === 0 && <p className="sp-muted">No matches</p>}
         {!problem &&
-          results?.map((r) => (
-            <Link key={`${r.kind}-${r.id}`} to={KIND[r.kind][1] + r.id} className="entry" onClick={onClose}>
+          results?.map((r, i) => (
+            <Link
+              key={`${r.kind}-${r.id}`}
+              id={`${inputId}-r${i}`}
+              to={KIND[r.kind][1] + r.id}
+              className={i === active ? 'entry active' : 'entry'}
+              aria-current={i === active ? 'true' : undefined}
+              onClick={onClose}
+              onMouseEnter={() => setActive(i)}
+            >
               <Tile name={r.title} />
               <div>
                 {r.title}

@@ -13,8 +13,8 @@ const MESSAGES: Partial<Record<Key | 'type', string>> = {
   email: 'Enter a complete email address, or leave it blank.',
   province: 'Choose a province or territory.',
   businessNumber: 'Use the 9-digit business number, like 123456789, or with its program, like 123456789RT0001.',
-  postalCode: 'Keep the postal code under 12 characters.',
-  phone: 'Keep the phone number under 200 characters.',
+  postalCode: 'Enter a Canadian postal code, like M4K 1N2.',
+  phone: 'Enter a phone number, like 416-555-0100.',
 };
 const PROVINCES = Object.entries(PROVINCE_NAMES).sort((a, b) => a[1].localeCompare(b[1], 'en-CA'));
 
