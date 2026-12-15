@@ -197,6 +197,7 @@ export function Overview({ companyName }: { companyName: string }) {
   const cashflow = useLoad<MonthTotals[]>('/api/cashflow?months=12');
   const overdue = useLoad<Invoice[]>('/api/documents?kind=invoice&displayStatus=Overdue&sort=due&dir=asc');
   const pending = useLoad<Invoice[]>('/api/documents?kind=invoice&displayStatus=Pending&sort=due&dir=asc');
+  const partPaid = useLoad<Invoice[]>('/api/documents?kind=invoice&displayStatus=Part%20paid&sort=due&dir=asc');
   const payments = useLoad<Payment[]>('/api/payments?limit=5');
   const expenses = useLoad<Expense[]>('/api/expenses?limit=5');
 
@@ -209,7 +210,9 @@ export function Overview({ companyName }: { companyName: string }) {
   const flow = cashflow.data ?? [];
   const sparkIn = flow.slice(-6).map((m) => m.inCents);
   const sparkOut = flow.slice(-6).map((m) => m.outCents);
-  const urgent = overdue.data && pending.data ? [...overdue.data, ...pending.data].slice(0, 3) : null;
+  // Overdue first, then the rest still to be paid, soonest due first.
+  const open = pending.data && partPaid.data ? [...partPaid.data, ...pending.data].sort((a, b) => (a.dueDate ?? '').localeCompare(b.dueDate ?? '')) : null;
+  const urgent = overdue.data && open ? [...overdue.data, ...open].slice(0, 3) : null;
   const activity: Activity[] | null =
     payments.data && expenses.data
       ? [

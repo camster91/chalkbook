@@ -21,7 +21,7 @@ const TABS: [Tab, string][] = [
 const SHOW: Record<'invoices' | 'quotes', [string, string, string[] | null][]> = {
   invoices: [
     ['all', 'All', null],
-    ['unpaid', 'Unpaid', ['Pending', 'Overdue']],
+    ['unpaid', 'Unpaid', ['Pending', 'Part paid', 'Overdue']],
     ['overdue', 'Overdue', ['Overdue']],
     ['paid', 'Paid', ['Paid']],
     ['drafts', 'Drafts', ['Draft']],

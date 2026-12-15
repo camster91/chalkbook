@@ -5,7 +5,8 @@ import { Icon, type IconName } from './Icon';
 
 type Item = [label: string, to: string, icon: IconName];
 
-// The menu from the plan: WORKSPACE and MANAGE groups, then Settings and Help at the bottom.
+// The menu: two groups of screens (no headings: words like Workspace mean nothing to an owner),
+// then Settings and Help at the bottom.
 const WORKSPACE: Item[] = [
   ['Overview', '/', 'layout-grid'],
   ['Invoices', '/invoices', 'receipt'],
@@ -57,15 +58,11 @@ export function Sidebar({
       </div>
       <div className="company">
         <span className="tile" aria-hidden="true">{initial(companyName)}</span>
-        <div>
-          {companyName}
-          <small>Workspace</small>
-        </div>
+        <div>{companyName}</div>
       </div>
       <nav aria-label="Main">
-        <span className="navlabel">WORKSPACE</span>
         {WORKSPACE.map(link)}
-        <span className="navlabel">MANAGE</span>
+        <span className="navgap" aria-hidden="true" />
         {MANAGE.map(link)}
       </nav>
       <div className="bottom">

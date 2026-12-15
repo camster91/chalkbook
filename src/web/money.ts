@@ -17,7 +17,12 @@ const AMOUNT = /^\$?(\d{1,12}|\d{1,3}(?:,\d{3}){1,3})(?:\.(\d{1,2}))?$/;
 
 /** "12.5" -> 1250, "1,234" -> 123400; anything else (letters, a minus, 3 decimals) -> null. */
 export function parseDollars(input: string): number | null {
-  const m = AMOUNT.exec(input.trim());
+  // French Canadian style: "1 234,50 $" means 1234.50. Spaces may group thousands, a trailing $
+  // is fine, and a comma followed by one or two final digits (with no period) is the decimal mark.
+  let t = input.trim().replace(/\s*\$$/, '');
+  if (/^\$?\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d{1,2})?$/.test(t)) t = t.replace(/[ \u00a0\u202f]/g, '');
+  if (!t.includes('.') && /^\$?\d+,\d{1,2}$/.test(t)) t = t.replace(',', '.');
+  const m = AMOUNT.exec(t);
   if (!m) return null;
   const whole = m[1].replace(/,/g, '');
   if (whole.length > 12) return null;

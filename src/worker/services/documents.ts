@@ -14,7 +14,7 @@ import { aiClears, conflict, fail, notFound, ok, type Actor, type Failure, type 
 
 export type DocKind = 'quote' | 'invoice';
 export type DocStatus = 'draft' | 'sent' | 'accepted' | 'declined' | 'partial' | 'paid' | 'void';
-export const DISPLAY_STATUSES = ['Draft', 'Pending', 'Overdue', 'Paid', 'Void', 'Sent', 'Accepted', 'Declined'] as const;
+export const DISPLAY_STATUSES = ['Draft', 'Pending', 'Part paid', 'Overdue', 'Paid', 'Void', 'Sent', 'Accepted', 'Declined'] as const;
 export type DisplayStatus = (typeof DISPLAY_STATUSES)[number];
 
 const MAX_LINES = 200;
@@ -128,6 +128,7 @@ const DISPLAY = `CASE
     WHEN d.status = 'void' THEN 'Void'
     WHEN d.status = 'paid' THEN 'Paid'
     WHEN d.due_date IS NOT NULL AND d.due_date < ?2 THEN 'Overdue'
+    WHEN d.status = 'partial' THEN 'Part paid'
     ELSE 'Pending' END`;
 
 const SELECT_DOC = `SELECT d.id, d.client_id, d.job_id, d.kind, d.number, d.status, d.issue_date, d.due_date,

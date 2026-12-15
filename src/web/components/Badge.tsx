@@ -6,6 +6,7 @@ type Tone = 'positive' | 'warning' | 'negative' | 'info' | 'neutral';
 const STATUS: Record<string, [Tone, IconName]> = {
   Paid: ['positive', 'check'],
   Pending: ['warning', 'clock'],
+  'Part paid': ['warning', 'clock'],
   Overdue: ['negative', 'circle-alert'],
   Draft: ['info', 'pencil'],
   Void: ['neutral', 'minus'],

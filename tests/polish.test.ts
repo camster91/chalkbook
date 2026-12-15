@@ -253,3 +253,34 @@ describe('M7: Overview knows which first steps are done', () => {
     expect(await started()).toEqual({ client: true, invoice: true, expense: true });
   });
 });
+
+describe('minor m6: a part-paid invoice says so', () => {
+  it('shows Part paid until fully paid; Overdue still wins once past due', async () => {
+    const { cookie } = await signUp();
+    const client = await newClient(cookie);
+    const far = '2099-01-01';
+    const inv = await sentInvoice(cookie, client.id, { issueDate: '2026-06-01', dueDate: far });
+    await pay(cookie, inv.id, 1000);
+    expect((await read(cookie, inv.id)).displayStatus).toBe('Part paid');
+    const list = await j(await api(`/api/documents?displayStatus=${encodeURIComponent('Part paid')}`, get(cookie)));
+    expect(list.map((d: Json) => d.id)).toEqual([inv.id]);
+    const late = await sentInvoice(cookie, client.id, { issueDate: '2026-06-01', dueDate: '2026-06-02' });
+    await pay(cookie, late.id, 1000);
+    expect((await read(cookie, late.id)).displayStatus).toBe('Overdue');
+  });
+});
+
+describe('minor m7: an invoice history shows its payments and the quote it came from', () => {
+  it('lists Made from Q-0001, Sent and each payment', async () => {
+    const { cookie } = await signUp();
+    const client = await newClient(cookie);
+    const { body: q } = await newDoc(cookie, client.id, { kind: 'quote' });
+    const inv = await j(await api(`/api/documents/${q.id}/convert`, act(cookie)));
+    await send(cookie, inv.id);
+    const { body: p } = await pay(cookie, inv.id, 5_000);
+    await api(`/api/payments/${p.id}`, { method: 'DELETE', headers: { cookie, origin: 'https://x' } });
+    const rows = await j(await api(`/api/history?entity=document&id=${inv.id}`, get(cookie)));
+    const said = rows.map((r: Json) => r.summary ?? r.action);
+    expect(said).toEqual(['Payment of $50.00 removed', 'Payment of $50.00 recorded', 'send', 'create', 'Made from quote Q-0001']);
+  });
+});

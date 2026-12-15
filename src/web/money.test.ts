@@ -22,6 +22,17 @@ describe('formatCents', () => {
 });
 
 describe('parseDollars', () => {
+  it('takes a comma as the decimal mark and spaces between thousands (French Canadian style)', () => {
+    expect(parseDollars('56,50')).toBe(5650);
+    expect(parseDollars('56,5')).toBe(5650);
+    expect(parseDollars('1 234.50')).toBe(123450);
+    expect(parseDollars('1 234,50')).toBe(123450);
+    expect(parseDollars('1\u00a0234,50 $')).toBe(123450);
+    expect(parseDollars('1,234')).toBe(123400);
+    expect(parseDollars('1,234,50')).toBeNull();
+    expect(parseDollars('12 34')).toBeNull();
+  });
+
   it('reads dollars into integer cents', () => {
     expect(parseDollars('12.5')).toBe(1250);
     expect(parseDollars('1,234')).toBe(123400);
@@ -42,7 +53,7 @@ describe('parseDollars', () => {
     expect(parseDollars('12.345')).toBeNull();
     expect(parseDollars('')).toBeNull();
     expect(parseDollars('-5')).toBeNull();
-    expect(parseDollars('1,23')).toBeNull();
+    expect(parseDollars('1,23')).toBe(123); // a comma before two final digits is the decimal mark
     expect(parseDollars('12.')).toBeNull();
     expect(parseDollars('1e3')).toBeNull();
     expect(parseDollars('1234567890123')).toBeNull();

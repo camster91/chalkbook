@@ -8,6 +8,8 @@ interface HistoryRow {
   at: string;
   actor: 'user' | 'ai' | 'system';
   action: string;
+  /** Payments and the quote an invoice came from, in plain words (see services/history.ts). */
+  summary?: string;
 }
 
 const ACTIONS: Record<string, string> = {
@@ -48,7 +50,7 @@ function HistoryList({ entity, id }: { entity: string; id: string }) {
     <ol className="history">
       {rows.data.map((r) => (
         <li key={r.id}>
-          <b>{ACTIONS[r.action] ?? r.action}</b> {WHO[r.actor] ?? ''}
+          <b>{r.summary ?? ACTIONS[r.action] ?? r.action}</b> {WHO[r.actor] ?? ''}
           <small>{new Date(r.at).toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' })}</small>
         </li>
       ))}

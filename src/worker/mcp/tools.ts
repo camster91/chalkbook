@@ -362,7 +362,7 @@ const DEFS: ToolDef[] = [
   {
     name: 'list_documents',
     title: 'List quotes and invoices',
-    description: 'Quotes and invoices, newest first, with totals, amount paid, balance and status (Draft, Pending, Overdue, Paid, Void, Sent, Accepted, Declined).',
+    description: 'Quotes and invoices, newest first, with totals, amount paid, balance and status (Draft, Pending, Part paid, Overdue, Paid, Void, Sent, Accepted, Declined).',
     write: false,
     money: true,
     input: {

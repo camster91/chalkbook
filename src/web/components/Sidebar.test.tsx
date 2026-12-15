@@ -22,6 +22,11 @@ describe('Sidebar', () => {
     ]);
   });
 
+  it('uses no software words like Workspace or Manage', () => {
+    renderAt('/');
+    expect(document.body.textContent).not.toMatch(/workspace|manage/i);
+  });
+
   it('marks only the current page with aria-current="page"', () => {
     renderAt('/invoices');
     const nav = screen.getByRole('navigation', { name: 'Main' });
