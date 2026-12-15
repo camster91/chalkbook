@@ -39,3 +39,13 @@ jobs:
         env:
           WRANGLER_SEND_METRICS: 'false'
           CHROME_PATH: /usr/bin/google-chrome
+          SCREENS_DIR: ${{ github.workspace }}/screens
+      # Every screen at phone, tablet and desktop sizes, for reviewing layout changes.
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: screens
+          if-no-files-found: ignore
+          retention-days: 14

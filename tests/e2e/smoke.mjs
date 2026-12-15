@@ -8,7 +8,8 @@
 // summary, the bookkeeper pack download, OK on an AI entry, the connect page and Admin.
 // Before signing in it opens Privacy and Terms and checks the install manifest.
 // Env: CHROME_PATH (default /usr/bin/google-chrome), E2E_PORT (default 8787),
-//   SCREENS_DIR (optional: save screenshots at 1440 and 375 px, light and dark, there).
+//   SCREENS_DIR (optional: save screenshots of every screen there: light at 1440, 768 and 375 px,
+//   dark at 1440 and 375 px; motion is turned off so each shot shows the settled screen).
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { crc32, deflateSync } from 'node:zlib';
@@ -240,6 +241,30 @@ async function walkScreens(page, email) {
   step(`Admin opened${me.isAdmin ? ' (first user)' : ' (made admin for this run)'}; usage lists the company`);
 }
 
+const SHOT_SIZES = [
+  ['light', 1440, 900],
+  ['light', 768, 1024],
+  ['light', 375, 812],
+  ['dark', 1440, 900],
+  ['dark', 375, 812],
+];
+
+async function shoot(page, dir, shots) {
+  mkdirSync(dir, { recursive: true });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const [scheme, width, height] of SHOT_SIZES) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize({ width, height });
+    for (const [name, path] of shots) {
+      await page.goto(BASE + path);
+      await page.waitForLoadState('networkidle');
+      await page.screenshot({ path: `${dir}/${name}-${width}-${scheme}.png`, fullPage: true });
+    }
+  }
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'no-preference' });
+  await page.setViewportSize({ width: 1280, height: 720 });
+}
+
 async function screenshots(page, dir) {
   const [expense] = await page.evaluate(async () => (await fetch('/api/expenses')).json());
   const expenseId = expense.id;
@@ -248,6 +273,7 @@ async function screenshots(page, dir) {
   const [job] = await page.evaluate(async () => (await fetch('/api/jobs')).json());
   const [client] = await page.evaluate(async () => (await fetch('/api/contacts?type=client')).json());
   const shots = [
+    ['overview', '/'],
     ['jobs', '/jobs'],
     ['job-detail', `/jobs/${job.id}`],
     ['clients', '/clients'],
@@ -267,19 +293,7 @@ async function screenshots(page, dir) {
     ['expense-form', `/expenses/${expenseId}`],
     ['trips', '/expenses?tab=trips'],
   ];
-  for (const scheme of ['light', 'dark']) {
-    await page.emulateMedia({ colorScheme: scheme });
-    for (const width of [1440, 375]) {
-      await page.setViewportSize({ width, height: width === 375 ? 812 : 900 });
-      for (const [name, path] of shots) {
-        await page.goto(BASE + path);
-        await page.waitForLoadState('networkidle');
-        await page.screenshot({ path: `${dir}/${name}-${width}-${scheme}.png`, fullPage: true });
-      }
-    }
-  }
-  await page.emulateMedia({ colorScheme: 'light' });
-  await page.setViewportSize({ width: 1280, height: 720 });
+  await shoot(page, dir, shots);
   step(`screenshots saved to ${dir}`);
 }
 
@@ -334,6 +348,10 @@ try {
   const markBg = await page.locator('.sp-mark').first().evaluate((el) => getComputedStyle(el).backgroundImage);
   if (!markBg.includes('chalkbook-mark')) fail(`sign-in mark background is ${markBg}`);
   step('signed-out / shows the home page (h1, Start free to /signin, images load, no sideways scroll at 375 px); sign-in shows the tally mark');
+  if (process.env.SCREENS_DIR) {
+    await shoot(page, process.env.SCREENS_DIR, [['home', '/'], ['signin', '/signin'], ['privacy', '/privacy'], ['terms', '/terms']]);
+    await page.goto(`${BASE}/signin`);
+  }
   await page.getByLabel('Email').fill(email);
   await page.getByRole('button', { name: 'Email me a sign-in link' }).click();
   await page.getByText('Check your email').waitFor();
@@ -345,6 +363,10 @@ try {
   await page.waitForURL('**/setup', { timeout: 15000 })
     .catch(async () => fail(`verify form did not sign in; at ${page.url()}: ${(await page.content()).slice(0, 300)}`));
   step('verify form POST accepted (real Origin), landed on Setup');
+  if (process.env.SCREENS_DIR) {
+    await shoot(page, process.env.SCREENS_DIR, [['setup', '/setup']]);
+    await page.goto(`${BASE}/setup`);
+  }
 
   await page.getByLabel('Business name').fill('Smoke Test Plumbing');
   await page.getByLabel('Province or territory').selectOption('ON');
