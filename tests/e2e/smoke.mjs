@@ -314,8 +314,26 @@ try {
   step('Privacy and Terms open signed out; manifest linked with its icons');
 
   const email = `smoke-${Date.now()}@example.com`;
+  // The home page: signed out, / is the marketing page; Start free goes to sign-in, which shows the tally mark.
   await page.goto(`${BASE}/`);
+  await page.getByRole('heading', { level: 1, name: 'Free bookkeeping for Canadian trades and studios.' }).waitFor();
+  const startHref = await page.getByRole('link', { name: 'Start free' }).first().getAttribute('href');
+  if (startHref !== '/signin') fail(`Start free links to ${startHref}`);
+  const homeImages = await page.evaluate(async () => {
+    for (const i of document.images) i.loading = 'eager';
+    await Promise.all([...document.images].map((i) => i.decode().catch(() => {})));
+    return [...document.images].filter((i) => !i.naturalWidth).map((i) => i.src);
+  });
+  if (homeImages.length) fail(`home page images did not load: ${homeImages.join(', ')}`);
+  await page.setViewportSize({ width: 375, height: 812 });
+  const homeWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+  if (homeWidth > 375) fail(`home page scrolls sideways at 375 px (${homeWidth})`);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByRole('link', { name: 'Start free' }).first().click();
   await page.waitForURL('**/signin');
+  const markBg = await page.locator('.sp-mark').first().evaluate((el) => getComputedStyle(el).backgroundImage);
+  if (!markBg.includes('chalkbook-mark')) fail(`sign-in mark background is ${markBg}`);
+  step('signed-out / shows the home page (h1, Start free to /signin, images load, no sideways scroll at 375 px); sign-in shows the tally mark');
   await page.getByLabel('Email').fill(email);
   await page.getByRole('button', { name: 'Email me a sign-in link' }).click();
   await page.getByText('Check your email').waitFor();
@@ -337,7 +355,9 @@ try {
   await page.waitForURL(`${BASE}/`);
   await page.getByText('Owed to you').waitFor();
   await page.getByText('Smoke Test Plumbing').first().waitFor();
-  step('company created, Overview shown');
+  await page.goto(`${BASE}/`);
+  await page.getByText('Owed to you').waitFor(); // signed in, / is the app overview, not the home page
+  step('company created, Overview shown (and / still shows it when signed in)');
 
   // An open tab after a deploy: the Settings code file from the old build is gone (404). The app
   // reloads once and shows Settings, never the router's raw error.
