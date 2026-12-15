@@ -20,6 +20,7 @@ beforeEach(() => {
     const method = init?.method ?? 'GET';
     calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (url === '/api/account' && method === 'DELETE') return json(200, { ok: true });
+    if (url === '/api/public-info') return json(200, { supportEmail: 'help@example.test', privacyContactEmail: null });
     if (url === '/api/connections') return json(200, [{ id: 'g1', clientName: 'Claude', createdAt: '2026-12-01T10:00:00Z' }]);
     return json(200, []);
   }));
@@ -45,6 +46,14 @@ function renderIt(isAdmin = false) {
 }
 
 describe('Settings', () => {
+  it('Help and legal shows the support email and links Privacy and Terms', async () => {
+    renderIt();
+    const card = screen.getByRole('region', { name: 'Help and legal' });
+    expect(within(card).getByRole('link', { name: 'Privacy' }).getAttribute('href')).toBe('/privacy');
+    expect(within(card).getByRole('link', { name: 'Terms' }).getAttribute('href')).toBe('/terms');
+    await waitFor(() => expect(within(card).getByRole('link', { name: 'help@example.test' }).getAttribute('href')).toBe('mailto:help@example.test'));
+  });
+
   it('Delete account needs the company name typed exactly, then signs out to sign-in', async () => {
     renderIt();
     fireEvent.click(screen.getByRole('button', { name: 'Delete account…' }));

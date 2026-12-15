@@ -15,6 +15,7 @@ import { useToast } from '../components/Toast';
 import { FULL_MONTHS } from '../dates';
 import { Problem, useLoad, useTitle } from '../hooks';
 import { isGstOnly, PROVINCE_NAMES, SIGNUP_PROVINCES } from '../provinces';
+import { usePublicInfo } from '../publicInfo';
 import { setTheme, storedTheme, type ThemeChoice } from '../theme';
 
 // Company, appearance, AI connections and your data. Admin has its own page (admins only).
@@ -56,6 +57,7 @@ export function Settings() {
             </Link>
           </section>
           {company && <YourData company={company} />}
+          <HelpAndLegal />
         </div>
       </div>
     </>
@@ -455,6 +457,34 @@ function Connect() {
         {removing?.clientName} will no longer be able to read or add to your records. Entries it already added stay. You can connect it again
         later.
       </Confirm>
+    </section>
+  );
+}
+
+function HelpAndLegal() {
+  const { supportEmail } = usePublicInfo();
+  return (
+    <section className="card" aria-labelledby="help-title">
+      <h2 id="help-title" className="card-title">
+        Help and legal
+      </h2>
+      {supportEmail && (
+        <p className="muted" style={{ margin: '4px 0 12px' }}>
+          Need help? Email{' '}
+          <a href={`mailto:${supportEmail}`} style={{ color: 'inherit', fontWeight: 'bold' }}>
+            {supportEmail}
+          </a>
+          .
+        </p>
+      )}
+      <div className="sp-row">
+        <Link to="/privacy" className="sp-button sp-secondary">
+          Privacy
+        </Link>
+        <Link to="/terms" className="sp-button sp-secondary">
+          Terms
+        </Link>
+      </div>
     </section>
   );
 }

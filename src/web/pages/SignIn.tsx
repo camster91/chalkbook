@@ -3,7 +3,9 @@ import { APP_NAME } from '../../shared/brand';
 import { api, ApiError, errorMessage } from '../api';
 import { Field } from '../components/Field';
 import { Icon } from '../components/Icon';
+import { Link } from 'react-router';
 import { Notice } from '../components/Notice';
+import { usePublicInfo } from '../publicInfo';
 
 interface Options {
   google: boolean;
@@ -43,6 +45,7 @@ const MESSAGES: Record<string, string> = {
   invalid_email: 'Enter your email address, like name@example.com.',
   rate_limited: 'Too many sign-in links were asked for. Wait a few minutes and try again.',
   turnstile_failed: 'The quick check did not pass. Try it again.',
+  email_failed: 'We could not send the sign-in email just now. Try again in a few minutes.',
 };
 
 // Sign in with an emailed link, or with Google when the admin has set it up.
@@ -57,6 +60,7 @@ export function SignIn() {
   const box = useRef<HTMLDivElement>(null);
   const widget = useRef<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const { supportEmail } = usePublicInfo();
 
   useEffect(() => {
     document.title = `Sign in · ${APP_NAME}`;
@@ -180,6 +184,15 @@ export function SignIn() {
             )}
           </>
         )}
+        <p className="signin-foot">
+          {supportEmail && (
+            <>
+              Need help? Email <a href={`mailto:${supportEmail}`}>{supportEmail}</a>.
+              <br />
+            </>
+          )}
+          <Link to="/privacy">Privacy</Link> · <Link to="/terms">Terms</Link>
+        </p>
       </div>
     </main>
   );

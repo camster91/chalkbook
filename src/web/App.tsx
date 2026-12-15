@@ -25,6 +25,8 @@ import { Reports } from './pages/Reports';
 import { Settings } from './pages/Settings';
 import { ToConfirm } from './pages/ToConfirm';
 import { SignIn } from './pages/SignIn';
+import { Privacy } from './pages/Privacy';
+import { Terms } from './pages/Terms';
 import { Setup } from './pages/Setup';
 
 interface Me {
@@ -206,6 +208,8 @@ export function App() {
       <NavigatorBridge />
       <Routes>
         <Route path="/signin" element={<SignIn />} />
+        <Route path="/privacy" element={<Privacy />} />
+        <Route path="/terms" element={<Terms />} />
         <Route path="/setup" element={<Setup />} />
         <Route element={<Shell />}>
           <Route index element={<OverviewRoute />} />
