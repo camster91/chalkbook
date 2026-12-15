@@ -19,7 +19,9 @@ export async function deleteAccount(
   if (actor.actor !== 'user' || !actor.userId) return fail({ status: 403, error: 'person_only' });
   if (company.id !== cdb.companyId) throw new Error('company mismatch');
   const name = typeof input === 'object' && input !== null ? (input as Record<string, unknown>).confirmName : undefined;
-  if (typeof name !== 'string' || name !== company.name) return fail(bad('confirmName'));
+  // Case, spaces and punctuation do not matter; the letters and digits must all match.
+  const key = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  if (typeof name !== 'string' || key(name) === '' || key(name) !== key(company.name)) return fail(bad('confirmName'));
   if (await isLastAdmin(appDb, actor.userId)) return fail({ status: 409, error: 'last_admin' });
 
   // The database first, in one transaction: if it fails nothing is half-deleted.

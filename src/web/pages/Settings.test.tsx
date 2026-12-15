@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CompanyContext, SessionContext } from '../company';
 import { Settings } from './Settings';
@@ -16,6 +16,7 @@ const calls: { url: string; method: string; body: unknown }[] = [];
 
 beforeEach(() => {
   calls.length = 0;
+  shown = { ...company, gstNumber: '123456789RT0001', addressLine1: '1 Main St', detailsConfirmed: true };
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
     calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
@@ -30,14 +31,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function SignInProbe() {
+  const { search } = useLocation();
+  return <h1>Sign-in page{search}</h1>;
+}
+
+let shown: Record<string, unknown> = company;
 function renderIt(isAdmin = false) {
   return render(
     <MemoryRouter initialEntries={['/settings']}>
       <SessionContext.Provider value={{ isAdmin, setCompany: () => {} }}>
-        <CompanyContext.Provider value={company as never}>
+        <CompanyContext.Provider value={shown as never}>
           <Routes>
             <Route path="/settings" element={<Settings />} />
-            <Route path="/signin" element={<h1>Sign-in page</h1>} />
+            <Route path="/signin" element={<SignInProbe />} />
           </Routes>
         </CompanyContext.Provider>
       </SessionContext.Provider>
@@ -54,21 +61,21 @@ describe('Settings', () => {
     await waitFor(() => expect(within(card).getByRole('link', { name: 'help@example.test' }).getAttribute('href')).toBe('mailto:help@example.test'));
   });
 
-  it('Delete account needs the company name typed exactly, then signs out to sign-in', async () => {
+  it('Delete account needs the company name typed (case and punctuation do not matter), then signs out with a goodbye', async () => {
     renderIt();
     fireEvent.click(screen.getByRole('button', { name: 'Delete account…' }));
     const dialog = screen.getByRole('dialog');
     const go = within(dialog).getByRole('button', { name: 'Delete everything' }) as HTMLButtonElement;
     expect(go.disabled).toBe(true);
     const box = within(dialog).getByLabelText(/Type Maple Plumbing to confirm/);
-    fireEvent.change(box, { target: { value: 'maple plumbing' } });
+    fireEvent.change(box, { target: { value: 'Maple Plumb' } });
     expect(go.disabled).toBe(true);
-    fireEvent.change(box, { target: { value: 'Maple Plumbing ' } });
-    expect(go.disabled).toBe(true);
+    fireEvent.change(box, { target: { value: 'maple plumbing.' } });
+    expect(go.disabled).toBe(false);
     fireEvent.change(box, { target: { value: 'Maple Plumbing' } });
     expect(go.disabled).toBe(false);
     fireEvent.click(go);
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Sign-in page' })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Sign-in page?deleted=1' })).toBeTruthy());
     expect(calls.find((c) => c.method === 'DELETE')).toEqual({ url: '/api/account', method: 'DELETE', body: { confirmName: 'Maple Plumbing' } });
   });
 
@@ -99,5 +106,31 @@ describe('Settings', () => {
     cleanup();
     renderIt(true);
     expect(screen.getByRole('link', { name: /Admin/ }).getAttribute('href')).toBe('/admin');
+  });
+
+  it('a registered company with no GST/HST number is told plainly, next to the GST/HST section', () => {
+    shown = { ...shown, gstNumber: null };
+    renderIt();
+    expect(screen.getByText(/Add your GST\/HST number below\. Invoices cannot be sent until you do/)).toBeTruthy();
+    expect(document.getElementById('gst')).toBeTruthy();
+  });
+
+  it('asks once to finish the company details until they are saved', () => {
+    shown = { ...shown, detailsConfirmed: false };
+    renderIt();
+    expect(screen.getByRole('heading', { name: 'Finish your company details' })).toBeTruthy();
+    cleanup();
+    shown = { ...shown, detailsConfirmed: true };
+    renderIt();
+    expect(screen.queryByRole('heading', { name: 'Finish your company details' })).toBeNull();
+  });
+
+  it('gives the real steps for Claude and ChatGPT', () => {
+    renderIt();
+    const card = screen.getByRole('region', { name: 'Connect Claude or ChatGPT' });
+    expect(card.id).toBe('ai');
+    expect(within(card).getByText(/Add custom connector/)).toBeTruthy();
+    expect(within(card).getByText(/Add custom MCP server/)).toBeTruthy();
+    expect(within(card).getByText(/Business, Enterprise or Edu/)).toBeTruthy();
   });
 });

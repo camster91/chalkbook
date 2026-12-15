@@ -297,10 +297,15 @@ describe('delete account', () => {
     expect((await remove(a.cookie, 'Test Co')).status).toBe(200);
   });
 
+  it('case, spaces and punctuation in the typed name do not matter', async () => {
+    const s = await seed();
+    expect((await remove(s.cookie, 'test co.')).status).toBe(200);
+  });
+
   it('a wrong or missing name is 422 and nothing is deleted', async () => {
     const s = await seed();
-    expect((await remove(s.cookie, 'test co')).status).toBe(422);
-    expect((await remove(s.cookie, 'Test Co ')).status).toBe(422);
+    expect((await remove(s.cookie, 'Test')).status).toBe(422);
+    expect((await remove(s.cookie, '...')).status).toBe(422);
     expect((await remove(s.cookie, undefined)).status).toBe(422);
     expect(await j(await remove(s.cookie, 'Nope'))).toEqual({ error: 'invalid_input', field: 'confirmName' });
     expect(await count('expenses', s.companyId)).toBeGreaterThan(0);

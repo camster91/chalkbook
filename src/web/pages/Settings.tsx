@@ -17,6 +17,13 @@ import { Problem, useLoad, useTitle } from '../hooks';
 import { isGstOnly, PROVINCE_NAMES, SIGNUP_PROVINCES } from '../provinces';
 import { usePublicInfo } from '../publicInfo';
 import { setTheme, storedTheme, type ThemeChoice } from '../theme';
+import { UnsavedGuard } from '../unsaved';
+
+/** The typed company name matches when the letters and digits match, whatever the case or punctuation. */
+export const sameName = (a: string, b: string) => {
+  const k = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  return k(a) !== '' && k(a) === k(b);
+};
 
 // Company, appearance, AI connections and your data. Admin has its own page (admins only).
 export function Settings() {
@@ -70,7 +77,7 @@ type Key =
 const MESSAGES: Record<Key, string> = {
   name: 'Enter your business name.',
   province: 'Choose your province or territory.',
-  gstNumber: 'Use the full GST/HST number, like 123456789RT0001.',
+  gstNumber: 'Enter your full GST/HST number, like 123456789RT0001. It goes on your invoices.',
   gstRegisteredFrom: 'Enter the date your GST/HST registration started.',
   booksStart: 'Enter a valid date.',
   addressLine1: 'Keep this under 200 characters.',
@@ -110,6 +117,9 @@ function CompanyForm({ company }: { company: Company }) {
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof v) => (e: { target: { value: string } }) => setV((o) => ({ ...o, [k]: e.target.value }));
+  const snapshot = JSON.stringify([v, registered, hstFiling, quick, allTaxable, yearEndMonth]);
+  const [initial, setInitial] = useState(snapshot);
+  const dirty = snapshot !== initial;
   const focusFirstError = () => requestAnimationFrame(() => form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
 
   async function submit(e: FormEvent) {
@@ -118,7 +128,7 @@ function CompanyForm({ company }: { company: Company }) {
     const number = v.gstNumber.replace(/\s+/g, '').toUpperCase();
     const found: Partial<Record<Key, string>> = {};
     if (!v.name.trim()) found.name = MESSAGES.name;
-    if (registered && number && !GST_NUMBER.test(number)) found.gstNumber = MESSAGES.gstNumber;
+    if (registered && !GST_NUMBER.test(number)) found.gstNumber = MESSAGES.gstNumber;
     if (registered && !v.gstRegisteredFrom) found.gstRegisteredFrom = MESSAGES.gstRegisteredFrom;
     setErrors(found);
     setProblem('');
@@ -139,7 +149,7 @@ function CompanyForm({ company }: { company: Company }) {
           email: text(v.email),
           paymentNote: text(v.paymentNote),
           gstRegistered: registered,
-          ...(registered ? { gstNumber: number || null, gstRegisteredFrom: v.gstRegisteredFrom } : {}),
+          ...(registered ? { gstNumber: number, gstRegisteredFrom: v.gstRegisteredFrom } : {}),
           hstFiling,
           usesQuickMethod: quick,
           allSalesTaxable: allTaxable,
@@ -147,6 +157,7 @@ function CompanyForm({ company }: { company: Company }) {
           ...(v.booksStart ? { booksStart: v.booksStart } : {}),
         },
       });
+      setInitial(snapshot);
       setCompany(saved);
       toast('Business details saved.');
     } catch (err) {
@@ -167,7 +178,19 @@ function CompanyForm({ company }: { company: Company }) {
       <h2 id="co-title" className="card-title">
         Your business
       </h2>
+      {company.detailsConfirmed === false && (
+        <div className="sp-panel" style={{ margin: '8px 0' }} role="group" aria-labelledby="finish-title">
+          <h3 id="finish-title" className="sub-title" style={{ marginTop: 0 }}>
+            Finish your company details
+          </h3>
+          <p className="muted small">
+            Add your address (it goes on your invoices), check how often you file GST/HST and when your business year ends, then press
+            Save. We will only ask once.
+          </p>
+        </div>
+      )}
       <form ref={form} className="form-stack" noValidate onSubmit={submit}>
+        <UnsavedGuard when={dirty && !busy} />
         <Field label="Business name" error={errors.name}>
           <input className="sp-input" value={v.name} maxLength={200} autoComplete="organization" onChange={set('name')} />
         </Field>
@@ -209,15 +232,20 @@ function CompanyForm({ company }: { company: Company }) {
             <textarea className="sp-input" rows={2} value={v.paymentNote} maxLength={1000} onChange={set('paymentNote')} />
           </Field>
         </fieldset>
-        <fieldset className="group">
+        <fieldset className="group" id="gst">
           <legend>GST/HST</legend>
+          {company.gstRegistered && !company.gstNumber && (
+            <Notice tone="warning">
+              Add your GST/HST number below. Invoices cannot be sent until you do: your clients need it to claim back the tax.
+            </Notice>
+          )}
           <label className="sp-choice">
             <input type="checkbox" role="switch" checked={registered} onChange={(e) => setRegistered(e.target.checked)} />
             Registered for GST/HST
           </label>
           {registered && (
             <>
-              <Field label="GST/HST number" hint="Like 123456789RT0001." error={errors.gstNumber}>
+              <Field label="GST/HST number" hint="Like 123456789RT0001. It goes on your invoices." error={errors.gstNumber}>
                 <input className="sp-input" value={v.gstNumber} maxLength={20} onChange={set('gstNumber')} />
               </Field>
               <Field label="Registered from" hint="The first day of your GST/HST registration." error={errors.gstRegisteredFrom}>
@@ -400,7 +428,7 @@ function Connect() {
   }
 
   return (
-    <section className="card" id="connect" aria-labelledby="connect-title">
+    <section className="card" id="ai" aria-labelledby="connect-title">
       <h2 id="connect-title" className="card-title">
         Connect Claude or ChatGPT
       </h2>
@@ -414,11 +442,32 @@ function Connect() {
           Copy address
         </button>
       </div>
+      {/* Steps checked against the official help pages on 2026-12-15:
+          Claude: https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp
+            (all plans, Free limited to one custom connector; claude.ai/customize/connectors, + Add, Add custom connector)
+          ChatGPT: https://help.openai.com/en/articles/12584461 ("Connecting custom MCP servers in ChatGPT": Business and
+            Enterprise/Edu, on the web; Plugins, +, Add custom MCP server; admins and owners create them) */}
+      <h3 className="sub-title">In Claude</h3>
       <ol className="steps">
-        <li>In Claude or ChatGPT, open Settings and add a custom connector.</li>
-        <li>Paste the address above and save.</li>
+        <li>
+          Open <b>claude.ai/customize/connectors</b>, press <b>+ Add</b>, then <b>Add custom connector</b>.
+        </li>
+        <li>Paste the address above, press Continue, then Add.</li>
         <li>Sign in to {APP_NAME} when asked, and press Approve.</li>
       </ol>
+      <p className="muted small">Works on every Claude plan. The Free plan allows one custom connector.</p>
+      <h3 className="sub-title">In ChatGPT</h3>
+      <ol className="steps">
+        <li>
+          On chatgpt.com, open <b>Plugins</b>, press <b>+</b>, then <b>Add custom MCP server</b>.
+        </li>
+        <li>Name it {APP_NAME}, paste the address above under Connection, choose OAuth, then Create.</li>
+        <li>Sign in to {APP_NAME} when asked, and press Approve.</li>
+      </ol>
+      <p className="muted small">
+        Needs ChatGPT Business, Enterprise or Edu, on the web. On Business, only an admin or owner can add it.
+      </p>
+      <p className="muted small">Then try: “Add a $56.50 Home Depot receipt for materials.”</p>
       <Notice tone="info">Connecting an AI app sends your business records to that AI company under your own account with them.</Notice>
       <h3 className="sub-title">Connected apps</h3>
       {list.error ? (
@@ -518,7 +567,7 @@ function DeleteAccount({ open, name, onClose }: { open: boolean; name: string; o
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
-  const matches = typed === name;
+  const matches = sameName(typed, name);
   const close = () => {
     setTyped('');
     setProblem('');
@@ -532,13 +581,13 @@ function DeleteAccount({ open, name, onClose }: { open: boolean; name: string; o
     setProblem('');
     try {
       await api('/api/account', { method: 'DELETE', body: { confirmName: typed } });
-      navigate('/signin', { replace: true });
+      navigate('/signin?deleted=1', { replace: true });
     } catch (err) {
       setProblem(
         err instanceof ApiError && err.field === 'confirmName'
-          ? 'The name does not match. Type it exactly as shown.'
+          ? 'The name does not match. Type it as shown.'
           : err instanceof ApiError && err.error === 'last_admin'
-            ? `You are the only admin of this ${APP_NAME}, and other people use it. Your account cannot be deleted while they do, because nobody would be left to run Admin.`
+            ? `You are the only admin of this app, and other people use it. Your account cannot be deleted while they do, because nobody would be left to run Admin.`
             : errorMessage(err),
       );
       setBusy(false);
