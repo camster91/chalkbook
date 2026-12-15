@@ -1,5 +1,5 @@
 // Daily cron ("0 8 * * *"): erases the receipt photo of every expense removed more than 30 days
-// ago. The row stays (removed); its receipt_key is cleared and an audit row with actor 'system'
+// ago, then clears housekeeping rows (see cleanup below). The row stays (removed); its receipt_key is cleared and an audit row with actor 'system'
 // records it. The only cross-company step is listing which companies have such expenses.
 //
 // Order per expense: the database first, then R2. The UPDATE re-checks, inside its own batch, that
@@ -12,9 +12,16 @@ import { companyDb, type CompanyDb } from './tenant';
 
 export const PURGE_AFTER_DAYS = 30;
 
+// D1 allows 1,000 queries per invocation. Receipts take one query each (plus one per company), so
+// a run stops at this many and the next day's run carries on.
+export const PURGE_QUERY_BUDGET = 500;
+const UPLOAD_LINK_COMPANIES_PER_RUN = 100;
+
 export interface PurgeHooks {
   // Tests only: runs after a company's expenses are selected and before any is purged.
   afterSelect?: (companyId: string, ids: string[]) => Promise<void>;
+  // Tests only: a smaller query budget.
+  queryBudget?: number;
 }
 
 const isGuard = (e: unknown) => e instanceof Error && /NOT NULL constraint failed: expenses\.receipt_bytes\b/.test(e.message);
@@ -61,14 +68,20 @@ export async function purgeRemovedReceipts(env: Env, now: Date = new Date(), hoo
     .bind(cutoff)
     .all<{ company_id: string }>();
   let count = 0;
+  let left = (hooks.queryBudget ?? PURGE_QUERY_BUDGET) - 1;
   for (const { company_id: companyId } of companies.results) {
+    if (left < 2) break;
+    left--;
     const cdb = companyDb(env.DB, companyId);
     try {
       const rows = await cdb.all<{ id: string; receipt_key: string; receipt_bytes: number }>(
         `SELECT id, receipt_key, receipt_bytes FROM expenses
-         WHERE company_id = ?1 AND removed_at IS NOT NULL AND removed_at < ?2 AND receipt_key IS NOT NULL`,
+         WHERE company_id = ?1 AND removed_at IS NOT NULL AND removed_at < ?2 AND receipt_key IS NOT NULL
+         ORDER BY removed_at LIMIT ?3`,
         cutoff,
+        left,
       );
+      left -= rows.length;
       await hooks.afterSelect?.(companyId, rows.map((r) => r.id));
       for (const r of rows) if (await purgeOne(cdb, env.RECEIPTS, r, cutoff)) count++;
     } catch (e) {
@@ -76,5 +89,31 @@ export async function purgeRemovedReceipts(env: Env, now: Date = new Date(), hoo
     }
   }
   console.log('receipts purged', count);
+  try {
+    await cleanup(env.DB, now);
+  } catch (e) {
+    console.error('cleanup failed', e instanceof Error ? e.message : 'error');
+  }
   return count;
+}
+
+// Rows nothing reads any more: expired sessions, sign-in tokens a day past expiry, rate-limit
+// windows over two hours old (the write counters included), and upload links 30 days past expiry.
+// Sessions, tokens and rate limits are app-wide tables; upload links belong to companies, so
+// those go through companyDb, a capped number of companies per day.
+async function cleanup(db: D1Database, now: Date): Promise<void> {
+  const ms = now.getTime();
+  await db.batch([
+    db.prepare(`DELETE FROM sessions WHERE expires_at < ?1`).bind(now.toISOString()),
+    db.prepare(`DELETE FROM login_tokens WHERE expires_at < ?1`).bind(new Date(ms - 86_400_000).toISOString()),
+    db.prepare(`DELETE FROM rate_limits WHERE window_start < ?1`).bind(new Date(ms - 2 * 3_600_000).toISOString()),
+  ]);
+  const linksBefore = new Date(ms - PURGE_AFTER_DAYS * 86_400_000).toISOString();
+  const withLinks = await db
+    .prepare(`SELECT DISTINCT company_id FROM upload_links WHERE expires_at < ?1 LIMIT ?2`)
+    .bind(linksBefore, UPLOAD_LINK_COMPANIES_PER_RUN)
+    .all<{ company_id: string }>();
+  for (const { company_id: companyId } of withLinks.results) {
+    await companyDb(db, companyId).run(`DELETE FROM upload_links WHERE company_id = ?1 AND expires_at < ?2`, linksBefore);
+  }
 }

@@ -255,6 +255,41 @@ describe('receipt purge', () => {
     await purgeRemovedReceipts(env, now);
     expect(log).toHaveBeenLastCalledWith('receipts purged', 0);
   });
+
+  it('stops inside its query budget and finishes the rest on the next run', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const now = new Date('2026-12-14T08:00:00Z');
+    const a = await signUp();
+    const ids = [
+      await removedWithReceipt(a.cookie, a.companyId, new Date(now.getTime() - 31 * day)),
+      await removedWithReceipt(a.cookie, a.companyId, new Date(now.getTime() - 32 * day)),
+      await removedWithReceipt(a.cookie, a.companyId, new Date(now.getTime() - 33 * day)),
+    ];
+    // 1 for the company list, then 1 per company and 1 per receipt: 4 leaves room for 2 receipts.
+    expect(await purgeRemovedReceipts(env, now, { queryBudget: 4 })).toBe(2);
+    expect(await purgeRemovedReceipts(env, now, { queryBudget: 4 })).toBe(1);
+    for (const id of ids) expect((await row(id))!.receipt_key).toBeNull();
+    log.mockRestore();
+  });
+
+  it('clears expired sessions, old sign-in tokens, old write counters and long-expired upload links', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const now = new Date('2026-12-14T08:00:00Z');
+    const a = await signUp();
+    const iso = (ms: number) => new Date(now.getTime() + ms).toISOString();
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO sessions (id, user_id, expires_at) VALUES ('old', ?1, ?2), ('live', ?1, ?3)`).bind(a.userId, iso(-day), iso(day)),
+      env.DB.prepare(`INSERT INTO login_tokens (token_hash, email, expires_at) VALUES ('t-old', 'x@y.ca', ?1), ('t-new', 'x@y.ca', ?2)`).bind(iso(-2 * day), iso(60_000)),
+      env.DB.prepare(`INSERT INTO rate_limits (key, window_start, count) VALUES ('writes:x', ?1, 3), ('writes:y', ?2, 3)`).bind(iso(-3 * 3_600_000), iso(-60_000)),
+      env.DB.prepare(`INSERT INTO upload_links (token_hash, company_id, expense_id, expires_at) VALUES ('u-old', ?1, 'e', ?2), ('u-new', ?1, 'e', ?3)`).bind(a.companyId, iso(-31 * day), iso(-day)),
+    ]);
+    await purgeRemovedReceipts(env, now);
+    const keys = async (sql: string) => (await env.DB.prepare(sql).all<{ k: string }>()).results.map((r) => r.k).sort();
+    expect(await keys(`SELECT id AS k FROM sessions WHERE id IN ('old', 'live')`)).toEqual(['live']);
+    expect(await keys(`SELECT token_hash AS k FROM login_tokens`)).toEqual(['t-new']);
+    expect(await keys(`SELECT key AS k FROM rate_limits WHERE key LIKE 'writes:%'`)).toEqual(['writes:y']);
+    expect(await keys(`SELECT token_hash AS k FROM upload_links`)).toEqual(['u-new']);
+  });
 });
 
 describe('receipt purge and a restore at the same time', () => {

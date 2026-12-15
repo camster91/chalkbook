@@ -180,7 +180,7 @@ npx wrangler d1 time-travel restore chalkbook --timestamp=2026-12-14T12:00:00Z
 Set in `wrangler.jsonc`, `triggers.crons`, times in UTC:
 
 - `0 * 1-3 * *`: monthly backup email to every company, every hour on the 1st, 2nd and 3rd. D1 allows 1,000 queries per run, and one company takes about 17, so each run backs up at most 24 companies that are not done yet this month (`BACKUPS_PER_RUN` in `src/worker/backup.ts`). The 72 runs cover about 1,700 companies a month; past that, raise the cap only after measuring, or move the backup to a queue. A company whose backup failed 3 times in a month is left until next month; check the logs for `monthly backup failed`.
-- `0 8 * * *`: daily, erases receipt photos of expenses removed more than 30 days ago.
+- `0 8 * * *`: daily, erases receipt photos of expenses removed more than 30 days ago (at most about 500 a day; the rest wait for the next day), then clears expired sessions, old sign-in tokens, old rate-limit counters and upload links 30 days past expiry.
 
 ## Costs
 
