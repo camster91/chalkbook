@@ -1,10 +1,10 @@
 # Breach plan
 
-What to do if Sprig's records may have been seen, taken, lost or changed by someone who should not have them. Draft, to be reviewed by a lawyer. Based on Canada's private-sector privacy law (PIPEDA) breach rules.
+What to do if Chalkbook's records may have been seen, taken, lost or changed by someone who should not have them. Draft, to be reviewed by a lawyer. Based on Canada's private-sector privacy law (PIPEDA) breach rules.
 
 ## Who decides
 
-The operator of Sprig (the person who owns the Cloudflare account and the admin sign-in) decides whether something is a breach, whether it must be reported, and who is told. Name a backup person who can act when the operator cannot be reached, and write both names here before launch:
+The operator of Chalkbook (the person who owns the Cloudflare account and the admin sign-in) decides whether something is a breach, whether it must be reported, and who is told. Name a backup person who can act when the operator cannot be reached, and write both names here before launch:
 
 - Decides: ____________________
 - Backup: ____________________
@@ -32,7 +32,7 @@ Significant harm includes humiliation, damage to reputation or relationships, lo
 
 Weigh two things:
 
-- **How sensitive the data is.** Bank or payment details, GST/HST numbers with names and addresses, amounts owed and paid, and receipt photos are sensitive. Sprig never stores social insurance numbers.
+- **How sensitive the data is.** Bank or payment details, GST/HST numbers with names and addresses, amounts owed and paid, and receipt photos are sensitive. Chalkbook never stores social insurance numbers.
 - **How likely it is to be misused.** Was it taken on purpose? By whom? Was it encrypted? Has it been recovered? Has it already been misused? How long was it exposed?
 
 If in doubt, treat it as a real risk of significant harm.

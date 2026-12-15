@@ -202,7 +202,7 @@ async function walkScreens(page, email) {
   const hst = page.getByRole('region', { name: 'GST/HST summary' });
   await hst.getByText('$1,200.00').waitFor();
   await hst.getByText('$156.00').waitFor();
-  await hst.getByText('Check these numbers before you file. Sprig is a tool, not a licensed accountant.').waitFor();
+  await hst.getByText('Check these numbers before you file. Chalkbook is a tool, not a licensed accountant.').waitFor();
   step('GST/HST summary for the current period shows the server figures and the notice');
 
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Download bookkeeper pack' }).click()]);

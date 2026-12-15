@@ -125,7 +125,7 @@ describe('HST summary', () => {
     await setCompany(companyId, 'uses_quick_method = 1');
     expect(await j(await hst(cookie))).toMatchObject({
       salesCents: 0, taxCollectedCents: 0, itcCents: 0, netCents: 0, supported: false, reason: 'quick_method',
-      message: 'Sprig does not support the Quick Method yet.',
+      message: 'Chalkbook does not support the Quick Method yet.',
     });
   });
 
@@ -135,7 +135,7 @@ describe('HST summary', () => {
     await setCompany(companyId, 'all_sales_taxable = 0');
     expect(await j(await hst(cookie))).toMatchObject({
       itcCents: 0, netCents: 0, supported: false, reason: 'exempt_sales',
-      message: 'Sprig does not support sales with no GST/HST yet.',
+      message: 'Chalkbook does not support sales with no GST/HST yet.',
     });
   });
 

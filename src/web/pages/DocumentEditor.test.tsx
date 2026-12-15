@@ -20,7 +20,7 @@ const doc = {
 };
 
 let posted: { url: string; method: string; body: unknown }[] = [];
-const NOTICE = 'Sprig does not handle PST or QST yet. Only GST is calculated.';
+const NOTICE = 'Chalkbook does not handle PST or QST yet. Only GST is calculated.';
 let clients: unknown[] = [client];
 let jobs: unknown[] = [];
 

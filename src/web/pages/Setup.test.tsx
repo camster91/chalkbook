@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Setup } from './Setup';
 
-const NOTICE = 'Sprig does not handle PST or QST yet. Only GST is calculated.';
+const NOTICE = 'Chalkbook does not handle PST or QST yet. Only GST is calculated.';
 const fetchMock = vi.fn();
 
 beforeEach(() => {
@@ -78,7 +78,7 @@ describe('Setup', () => {
     fireEvent.click(registered());
     fireEvent.change(screen.getByLabelText(/GST\/HST number/), { target: { value: '123-456-789 rt-0001' } });
     fireEvent.change(screen.getByLabelText(/Registered from/), { target: { value: '2026-01-01' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Start using Sprig' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start using Chalkbook' }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(JSON.parse(fetchMock.mock.calls[0][1].body).gstNumber).toBe('123456789RT0001');
   });
@@ -89,14 +89,14 @@ describe('Setup', () => {
     fireEvent.change(province(), { target: { value: 'ON' } });
     fireEvent.click(registered());
     fireEvent.change(screen.getByLabelText(/Registered from/), { target: { value: '2026-01-01' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Start using Sprig' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start using Chalkbook' }));
     expect(screen.getByLabelText(/GST\/HST number/).getAttribute('aria-invalid')).toBe('true');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('shows a connected error and does not post without a name', async () => {
     renderSetup();
-    fireEvent.click(screen.getByRole('button', { name: 'Start using Sprig' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start using Chalkbook' }));
     const name = screen.getByLabelText('Business name');
     expect(name.getAttribute('aria-invalid')).toBe('true');
     const err = document.getElementById(name.getAttribute('aria-describedby')!.split(' ')[0]);
@@ -112,7 +112,7 @@ describe('Setup', () => {
     fireEvent.click(registered());
     fireEvent.change(screen.getByLabelText(/GST\/HST number/), { target: { value: '123456789RT0001' } });
     fireEvent.change(screen.getByLabelText(/Registered from/), { target: { value: '2026-01-01' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Start using Sprig' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start using Chalkbook' }));
     await waitFor(() => expect(screen.getByText('Home page')).toBeTruthy());
     const [path, init] = fetchMock.mock.calls[0];
     expect(path).toBe('/api/company');
@@ -129,7 +129,7 @@ describe('Setup', () => {
     fireEvent.click(registered());
     fireEvent.change(screen.getByLabelText(/GST\/HST number/), { target: { value: '123' } });
     fireEvent.change(screen.getByLabelText(/Registered from/), { target: { value: '2026-01-01' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Start using Sprig' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start using Chalkbook' }));
     await waitFor(() => expect(screen.getByLabelText(/GST\/HST number/).getAttribute('aria-invalid')).toBe('true'));
   });
 });

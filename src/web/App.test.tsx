@@ -21,7 +21,7 @@ describe('App routes', () => {
   it('a signed-out visit goes to the sign-in page', async () => {
     mockApi({ '/api/me': () => json(200, { signedIn: false }), '/api/auth/options': () => json(200, { google: false }) });
     renderAt('/');
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Sign in to Sprig' })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Sign in to Chalkbook' })).toBeTruthy());
     expect(screen.queryByRole('button', { name: 'Sign in with Google' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Sign in with Google' })).toBeNull();
   });

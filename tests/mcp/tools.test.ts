@@ -67,7 +67,7 @@ describe('the tool list', () => {
   it('descriptions and instructions never call the app an accountant', () => {
     const texts = [...TOOLS.map((t) => `${t.title} ${t.description}`), INSTRUCTIONS.replace('ask an accountant', '')];
     for (const s of texts) {
-      expect(s).not.toMatch(/accountant|\bCPA\b|chartered|licensed|\baudit|review|Chalkbook/i);
+      expect(s).not.toMatch(/accountant|\bCPA\b|chartered|licensed|\baudit|review/i);
     }
   });
 });
@@ -75,7 +75,7 @@ describe('the tool list', () => {
 describe('the server instructions', () => {
   it('state each rule', () => {
     const phrases = [
-      'Sprig',
+      'Chalkbook',
       'dollar strings',
       'Never calculate or supply tax, totals or rates',
       'GST/HST number',

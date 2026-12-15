@@ -1,7 +1,7 @@
 import { callTool, type ToolProps } from '../../src/worker/mcp/tools';
 import { testEnv } from '../helpers';
 
-export const FOOTER = 'Calculated by Sprig. Entries added by AI stay marked until confirmed in the app.';
+export const FOOTER = 'Calculated by Chalkbook. Entries added by AI stay marked until confirmed in the app.';
 
 export interface ToolOut {
   isError: boolean;

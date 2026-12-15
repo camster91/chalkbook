@@ -26,13 +26,13 @@ describe('Privacy and Terms', () => {
     renderAt('/privacy');
     expect(screen.getByRole('heading', { name: 'Privacy', level: 1 })).toBeTruthy();
     expect(screen.getByText(/to be reviewed by a lawyer/)).toBeTruthy();
-    expect(screen.getByText(/Sprig never stores social insurance numbers/)).toBeTruthy();
+    expect(screen.getByText(/Chalkbook never stores social insurance numbers/)).toBeTruthy();
     expect(screen.getByText(/may be stored and processed in the United States/)).toBeTruthy();
     expect(screen.getByText(/under your own account with that AI company/)).toBeTruthy();
     await waitFor(() => expect(screen.getByRole('link', { name: 'privacy@example.test' }).getAttribute('href')).toBe('mailto:privacy@example.test'));
     expect(screen.getByRole('link', { name: 'help@example.test' })).toBeTruthy();
     expect(fetch.mock.calls.map((c) => c[0])).not.toContain('/api/me');
-    expect(document.body.textContent).not.toMatch(/hosted in Canada|Chalkbook/);
+    expect(document.body.textContent).not.toMatch(/hosted in Canada/);
   });
 
   it('Privacy Questions: with no email set, points to the Help link; with only a support email, uses it', async () => {
@@ -62,7 +62,7 @@ describe('Privacy and Terms', () => {
     renderAt('/terms');
     expect(screen.getByRole('heading', { name: 'Terms of use', level: 1 })).toBeTruthy();
     expect(screen.getByText(/to be reviewed by a lawyer/)).toBeTruthy();
-    expect(screen.getByText('Check these numbers before you file. Sprig is a tool, not a licensed accountant.')).toBeTruthy();
+    expect(screen.getByText('Check these numbers before you file. Chalkbook is a tool, not a licensed accountant.')).toBeTruthy();
   });
 });
 

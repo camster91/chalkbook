@@ -27,7 +27,7 @@ describe('the consent page', () => {
     const notice = html.indexOf(CONSENT_NOTICE);
     expect(notice).toBeGreaterThan(-1);
     expect(notice).toBeLessThan(html.indexOf('value="approve"'));
-    expect(html).not.toMatch(/accountant|\bCPA\b|chartered|licensed|Chalkbook/i);
+    expect(html).not.toMatch(/accountant|\bCPA\b|chartered|licensed/i);
   });
 
   it('asks a signed-out person to sign in, naming the app, and remembers where to come back', async () => {
@@ -40,7 +40,7 @@ describe('the consent page', () => {
     expect(res.status).toBe(401);
     expect(res.headers.get('content-security-policy')).toBe(CSP);
     const html = await res.text();
-    expect(html).toContain('Sign in to Sprig to connect &lt;b&gt;Claude&lt;/b&gt;');
+    expect(html).toContain('Sign in to Chalkbook to connect &lt;b&gt;Claude&lt;/b&gt;');
     expect(html).toContain('href="/signin"');
     expect(html).not.toContain('value="approve"');
     const set = res.headers.getSetCookie().find((c) => c.startsWith('cb_return='))!;

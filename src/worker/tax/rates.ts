@@ -7,7 +7,7 @@ export function isProvince(v: unknown): v is Province {
   return typeof v === 'string' && (PROVINCES as readonly string[]).includes(v);
 }
 
-/** Provinces where Sprig charges and tracks GST only (PST/QST are not handled). */
+/** Provinces where Chalkbook charges and tracks GST only (PST/QST are not handled). */
 export const GST_ONLY_NOTICE_PROVINCES: Province[] = ['BC', 'MB', 'QC', 'SK'];
 
 export interface TaxRate {

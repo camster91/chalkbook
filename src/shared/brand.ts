@@ -1,2 +1,2 @@
-// Working name. A trademark and domain decision is pending, so every user-facing string uses this.
-export const APP_NAME = 'Sprig';
+// The product name. Every user-facing string reads this (chalkbook.ca).
+export const APP_NAME = 'Chalkbook';

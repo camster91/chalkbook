@@ -5,7 +5,7 @@ import { CompanyContext } from '../company';
 import { Reports } from './Reports';
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
-const NOTICE = 'Check these numbers before you file. Sprig is a tool, not a licensed accountant.';
+const NOTICE = 'Check these numbers before you file. Chalkbook is a tool, not a licensed accountant.';
 const PERIOD = { from: '2026-10-01', to: '2026-12-31', dueDate: '2027-01-31' };
 const urls: string[] = [];
 const YEAR = {
@@ -56,7 +56,7 @@ describe('Reports: GST/HST summary', () => {
     expect(screen.getByText('$1,508.00')).toBeTruthy();
     expect(screen.getByText(/Due Jan 31, 2027/)).toBeTruthy();
     expect(screen.getByText(NOTICE)).toBeTruthy();
-    expect(screen.getByText('This period starts before your books began in Sprig, so totals may be incomplete.')).toBeTruthy();
+    expect(screen.getByText('This period starts before your books began in Chalkbook, so totals may be incomplete.')).toBeTruthy();
     expect(screen.getByText(/2 entries in this period were added by AI/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Check them' }).getAttribute('href')).toBe('/to-confirm');
   });
@@ -64,10 +64,10 @@ describe('Reports: GST/HST summary', () => {
   it('shows the not-supported message (Quick Method) with the notice, and no figures', async () => {
     mockHst({
       salesCents: 0, taxCollectedCents: 0, itcCents: 0, netCents: 0, unconfirmedCount: 0,
-      supported: false, reason: 'quick_method', beforeBooksStart: false, message: 'Sprig does not support the Quick Method yet.',
+      supported: false, reason: 'quick_method', beforeBooksStart: false, message: 'Chalkbook does not support the Quick Method yet.',
     });
     renderIt();
-    await waitFor(() => expect(screen.getByText('Sprig does not support the Quick Method yet.')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Chalkbook does not support the Quick Method yet.')).toBeTruthy());
     expect(screen.getByText(NOTICE)).toBeTruthy();
     expect(screen.queryByText('Tax collected')).toBeNull();
   });

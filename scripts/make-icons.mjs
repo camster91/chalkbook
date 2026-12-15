@@ -1,4 +1,4 @@
-// Renders the Sprig mark (src/web/assets/sprig-mark.svg) to the PNG icons the web app manifest
+// Renders the Chalkbook mark (src/web/assets/sprig-mark.svg) to the PNG icons the web app manifest
 // and iOS use. Run: node scripts/make-icons.mjs (needs Chrome at CHROME_PATH or /usr/bin/google-chrome).
 import { readFileSync, mkdirSync } from 'node:fs';
 import { chromium } from 'playwright-core';

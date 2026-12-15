@@ -91,7 +91,6 @@ describe('bookkeeper pack', () => {
     const files = await unzipRes(await pack(s.cookie));
     const readme = text(files, 'README.txt');
     expect(readme).toContain(NOTICE);
-    expect(readme).not.toMatch(/chalkbook/i);
     for (const f of PACK_FILES.filter((f) => f !== 'README.txt')) {
       expect(readme).toContain(f);
       for (const col of lines(text(files, f))[0].split(',')) expect(readme).toContain(`${col}:`);

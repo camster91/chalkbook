@@ -79,7 +79,6 @@ describe('sign-in link', () => {
     expect(rows.results[0].token_hash).not.toBe(token);
     expect(sentEmails[0].subject).toContain(APP_NAME);
     expect(sentEmails[0].text).toContain(APP_NAME);
-    expect(JSON.stringify(sentEmails[0])).not.toMatch(/chalkbook/i);
     expect(sentEmails[0].from).toBe('noreply@example.test');
     const login = await verifyPost(token);
     const raw = /cb_session=([^;]+)/.exec(login.headers.get('set-cookie')!)![1];
