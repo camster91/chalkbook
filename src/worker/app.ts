@@ -83,9 +83,16 @@ app.onError((err, c) => {
 // src/web/home.html; assets serve home.html at /home), anyone with a cookie gets the app. A stale
 // cookie still gets the app, which sends them to /signin itself. HEAD is answered by this route too.
 app.get('/', async (c) => {
-  const path = getCookie(c, SESSION_COOKIE) ? '/' : '/home';
-  const res = await c.env.ASSETS.fetch(new Request(new URL(path, c.req.url), c.req.raw));
-  if (path === '/' || !res.ok) return res;
+  if (getCookie(c, SESSION_COOKIE)) {
+    const res = await c.env.ASSETS.fetch(new Request(new URL('/', c.req.url), c.req.raw));
+    const out = new Response(res.body, res);
+    out.headers.append('vary', 'Cookie');
+    return out;
+  }
+  // A fresh request without the client's conditional headers, so the page is never a 304 that
+  // a cache could reuse for a signed-in visitor; and never cached, whatever the status.
+  const method = c.req.method === 'HEAD' ? 'HEAD' : 'GET';
+  const res = await c.env.ASSETS.fetch(new Request(new URL('/home', c.req.url), { method }));
   const out = new Response(res.body, res);
   out.headers.set('cache-control', 'no-store');
   return out;

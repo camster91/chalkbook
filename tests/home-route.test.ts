@@ -33,6 +33,33 @@ describe('GET /', () => {
     for (const [k, v] of Object.entries(HTML_SECURITY_HEADERS)) expect(res.headers.get(k), k).toBe(v);
   });
 
+  it('shows the home page when the cookie is only similar to the session cookie', async () => {
+    for (const cookie of ['xcb_session=x', 'cb_session_old=x', 'cb_session=']) {
+      const res = await req('/', { headers: { cookie } });
+      expect(await res.text(), cookie).toContain('Free bookkeeping');
+    }
+  });
+
+  it('adds Vary: Cookie to the app shell', async () => {
+    const res = await req('/', { headers: { cookie: 'cb_session=x' } });
+    expect(res.headers.get('vary')?.toLowerCase()).toContain('cookie');
+  });
+
+  it('HEAD / with a cookie gets the app shell', async () => {
+    const res = await req('/', { method: 'HEAD', headers: { cookie: 'cb_session=x' } });
+    expect(res.status).toBe(200);
+    expect(seen.at(-1)).toBe('/');
+  });
+
+  it('does not pass the conditional headers on to the home page', async () => {
+    let got: Request | undefined;
+    const spy = Object.assign(Object.create(env), { ASSETS: { fetch: async (r: Request) => ((got = r), new Response(null, { status: 304 })) } }) as typeof env;
+    const res = await app.request('https://x/', { headers: { 'if-none-match': '"abc"', 'if-modified-since': 'Mon, 01 Jan 2024 00:00:00 GMT' } }, spy);
+    expect(got?.headers.get('if-none-match')).toBeNull();
+    expect(got?.headers.get('if-modified-since')).toBeNull();
+    expect(res.headers.get('cache-control')).toBe('no-store');
+  });
+
   it('HEAD / is 200 signed out', async () => {
     const res = await req('/', { method: 'HEAD' });
     expect(res.status).toBe(200);
