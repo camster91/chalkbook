@@ -26,5 +26,25 @@
   "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "TO_BE_SET_AT_DEPLOY" }],
   // Monthly backup email (1st of the month, 13:00 UTC) and the daily erase of receipts removed over 30 days ago.
   "triggers": { "crons": ["0 13 1 * *", "0 8 * * *"] },
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // Only for running the two crons by hand against the live data (docs/deploy.md, "Run a cron now"):
+  // `npx wrangler dev --env cron-check --test-scheduled`. The Worker runs on your computer while
+  // DB, RECEIPTS and EMAIL reach the real database, bucket and email sending. Never deployed.
+  "env": {
+    "cron-check": {
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "chalkbook",
+          "database_id": "TO_BE_SET_AT_DEPLOY",
+          "migrations_dir": "migrations",
+          "remote": true
+        }
+      ],
+      "r2_buckets": [{ "binding": "RECEIPTS", "bucket_name": "chalkbook-receipts", "remote": true }],
+      "send_email": [{ "name": "EMAIL", "remote": true }],
+      // Local stand-in: the crons do not use the OAuth store.
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "local-only" }]
+    }
+  }
 }

@@ -37,10 +37,13 @@ npx wrangler r2 bucket create chalkbook-receipts --location enam
 npx wrangler kv namespace create OAUTH_KV
 ```
 
-Each command prints an id. Paste two of them into `wrangler.jsonc`, replacing `TO_BE_SET_AT_DEPLOY`:
+Each command prints an id. Paste them into `wrangler.jsonc`, replacing each `TO_BE_SET_AT_DEPLOY`:
 
-- `d1_databases[0].database_id`: the id from `d1 create`.
+- `d1_databases[0].database_id` (near the top): the id from `d1 create`.
+- `env.cron-check.d1_databases[0].database_id` (near the bottom): the same id from `d1 create`.
 - `kv_namespaces[0].id`: the id from `kv namespace create`.
+
+The `cron-check` environment at the bottom of `wrangler.jsonc` is only for running the crons by hand (see "Run a cron now"). It is never deployed. Because it exists, Wrangler prints "Multiple environments are defined ... but no target environment was specified" on `deploy` and similar commands. That warning is expected: without `--env`, Wrangler uses the main settings.
 
 The R2 bucket needs no id (it is found by its name, `chalkbook-receipts`).
 
@@ -58,7 +61,7 @@ Wrangler creates the DNS record and certificate on deploy. (Or attach it later i
 
 1. Dashboard: Compute > Email Service > Email Sending > **Onboard Domain**, pick the zone for `YOUR_DOMAIN`, Done.
 2. Wait until it shows as ready (the DNS records above are added for you).
-3. Pick the "from" address, for example `noreply@YOUR_DOMAIN`. It must be on the onboarded domain.
+3. Pick the "from" address, for example `noreply@YOUR_DOMAIN`. Its domain (everything after the @) must be exactly the domain you onboarded. If you onboard `example.ca`, send from `noreply@example.ca`; if the app is at a subdomain like `app.example.ca` and you want to send from `noreply@app.example.ca`, onboard `app.example.ca` itself.
 
 ## 5. Create the tables and the first settings
 
@@ -89,7 +92,7 @@ npx wrangler deploy
 The **first person to sign in becomes the admin**. Do it straight after the deploy, before you share the address.
 
 1. Open `https://YOUR_DOMAIN`, enter your email, open the link, press Sign in.
-2. Set up your company (or skip it and go to `https://YOUR_DOMAIN/admin`).
+2. Set up your company. (The app sends anyone without a company to Setup first.) Then open `https://YOUR_DOMAIN/admin`.
 3. On the Admin page, fill in and save:
    - **Send email from** (`email_from`): already set in step 5, check it.
    - **App address** (`app_url`): `https://YOUR_DOMAIN`, already set, check it.
@@ -111,9 +114,32 @@ Use a real phone or browser on `https://YOUR_DOMAIN`.
 - [ ] Reports: the GST/HST summary for this period shows the numbers and the notice.
 - [ ] Reports: download the bookkeeper pack and open the zip.
 - [ ] Overpayment race: open the same sent invoice in two tabs and record a payment for the full balance in both at once. One saves; the other says the payment is more than the balance (`over_balance`), not a server error. Also create two invoices quickly one after the other: they get different numbers. (This proves the live D1 error text matches what the code expects.)
-- [ ] Monthly backup: have one company with under 5 MB of receipts and one with over 5 MB. To run the backup now, change the first cron in `wrangler.jsonc` to a time about 5 minutes ahead in UTC (for example `"40 15 * * *"`), deploy, wait for it, then put `"0 13 1 * *"` back and deploy again. The small company gets the zip attached; the large one gets a download link. Check both emails arrive, and that "Last email error" on Admin says None recorded. (A company already backed up this month is skipped.)
+- [ ] Monthly backup: have one company with under 5 MB of receipts and one with over 5 MB. Run the backup now with "Run a cron now" below (the backup line). The small company gets the zip attached; the large one gets a download link. Check both emails arrive, and that "Last email error" on Admin says None recorded. (A company already backed up this month is skipped, so a second run sends nothing.)
+- [ ] Daily receipt erase: run it with "Run a cron now" (the erase line) and check the terminal shows `receipts purged` with a number and no error.
 - [ ] AI connection: in Claude, add a custom connector with the address `https://YOUR_DOMAIN/mcp`, sign in, Approve. Then ask: "Add a $56.50 Home Depot receipt for materials dated today, then show my HST summary for this quarter". Expect the expense in Sprig with the "Added by AI" badge, and the summary saying 1 unconfirmed entry. Connections are tied to the address they were made on: if the domain changes, reconnect.
 - [ ] Open `https://YOUR_DOMAIN/privacy` and `/terms` signed out. On a phone, "Add to Home Screen" shows the Sprig icon and opens without the browser bar.
+
+## Run a cron now
+
+The crons only run at their set times. To run one now against the live data:
+
+```sh
+npx wrangler dev --env cron-check
+```
+
+This runs the Worker on your computer, but its database, receipt storage and email sending are the real ones (the `cron-check` environment in `wrangler.jsonc` marks them `"remote": true`). Anything it does is real: real emails go out. Wait until it says it is ready, then in a second terminal run one of these:
+
+```sh
+# Monthly backup email
+curl "http://localhost:8787/cdn-cgi/local/scheduled?cron=0+13+1+*+*"
+
+# Daily erase of receipt photos removed more than 30 days ago
+curl "http://localhost:8787/cdn-cgi/local/scheduled?cron=0+8+*+*+*"
+```
+
+Each prints `ok`. Watch the first terminal for what happened, then stop it with Ctrl+C. The `cron=` value must be exactly one of the two schedules in `wrangler.jsonc` (spaces written as `+`); any other value only logs `unknown cron` and does nothing.
+
+Why not the other ways: changing the schedule in `wrangler.jsonc` and deploying does not work, because the Worker only acts on the two exact schedule strings. `wrangler dev --remote` would need separate preview copies of the bucket and OAuth store. And `--test-scheduled` with `/__scheduled` does not reach the Worker here, because the app's page handling answers that address first.
 
 ## Undo a bad deploy
 
