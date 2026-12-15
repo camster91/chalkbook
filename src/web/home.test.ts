@@ -11,6 +11,19 @@ describe('static home page', () => {
     expect(html).not.toContain('<script');
   });
 
+  it('says AI entries are marked for checking, not that they wait', () => {
+    expect(html).toContain('Anything the AI adds is marked for you to check before you file.');
+    expect(html).not.toContain('Nothing counts until you confirm');
+    expect(html).toContain('<strong>AI entries</strong>');
+    expect(html).toContain('<li>Charge PST or QST</li>');
+  });
+
+  it('has a skip link to the main content', () => {
+    expect(html).toMatch(/<body>\s*<a class="h-skip" href="#main">Skip to content<\/a>/);
+    expect(html).toContain('<main id="main">');
+    expect(css).toMatch(/\.h-skip:focus\{top:/);
+  });
+
   it('sends every Start free and Sign in link to /signin', () => {
     const links = [...html.matchAll(/<a\s[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)];
     const cta = links.filter(([, , text]) => /^(Start free|Sign in)$/.test(text.replace(/<[^>]*>/g, '').trim()));

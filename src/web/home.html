@@ -19,6 +19,7 @@
 <link rel="stylesheet" href="./styles/home.css">
 </head>
 <body>
+<a class="h-skip" href="#main">Skip to content</a>
 <header class="h-header">
 <nav class="h-nav" aria-label="Main">
 <a class="h-brand" href="#top"><svg width="34" height="34" viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="12" fill="#008364"/><g stroke="#ffffff" stroke-width="3.5" stroke-linecap="round"><path d="M14 13v22M20 13v22M26 13v22M32 13v22"/></g><path d="M10 31L38 17" stroke="#fac55a" stroke-width="3.5" stroke-linecap="round"/></svg><span class="h-word">chalkbook</span></a>
@@ -29,7 +30,7 @@
 <a class="h-btn h-btn-sm" href="/signin">Start free</a>
 </nav>
 </header>
-<main>
+<main id="main">
 <section class="h-hero" id="top">
 <div class="h-hero-text">
 <p class="h-eyebrow">Free · Made for Canada</p>
@@ -59,11 +60,11 @@
 <p class="h-eyebrow">Works with Claude and ChatGPT</p>
 <h2>Do your books from a chat.</h2>
 <p class="h-p">Connect Chalkbook to Claude or ChatGPT. Tell it what happened today and it adds the invoices, receipts and trips for you.</p>
-<p class="h-p">Anything the AI adds waits for your OK. Nothing counts until you confirm it.</p>
+<p class="h-p">Anything the AI adds is marked for you to check before you file.</p>
 </div>
 <div class="h-chat">
 <div class="h-msg h-me">Add my Home Depot receipt, $84.75, for the Thompson job.</div>
-<div class="h-msg h-bot">Added to Chalkbook: Home Depot, Materials, Thompson living room. $75.00 + $9.75 HST. It’s waiting for your OK in <strong>To confirm</strong>.</div>
+<div class="h-msg h-bot">Added to Chalkbook: Home Depot, Materials, Thompson living room. $75.00 + $9.75 HST. It’s marked for you to check in <strong>AI entries</strong>.</div>
 <div class="h-msg h-me">How much HST do I owe this quarter?</div>
 <div class="h-msg h-bot">So far: $156.00 collected, $9.75 back on receipts. About <strong>$146.25</strong> to set aside.</div>
 </div>
@@ -79,6 +80,7 @@
 <li>File your return for you. You file with CRA.</li>
 <li>Run payroll</li>
 <li>Connect to your bank</li>
+<li>Charge PST or QST</li>
 <li>Replace your accountant at year end</li></ul></div>
 </section>
 <section class="h-faq" id="faq">

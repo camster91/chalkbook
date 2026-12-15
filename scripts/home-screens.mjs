@@ -68,6 +68,8 @@ const RECEIPT_HTML = `<body style="margin:0;background:#d9d6cf;display:flex;just
 
 const dialog = (page) => page.getByRole('dialog');
 const save = async (path, buf) => writeFileSync(join(OUT, path), await buf);
+// No focus ring in any shot.
+const unfocus = (page) => page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
 
 const browser = await chromium.launch({ executablePath: CHROME });
 try {
@@ -120,6 +122,7 @@ try {
   await d.getByLabel('Job (optional)').selectOption({ label: 'Thompson living room' });
   await d.getByLabel('Description').fill('Paint living room: walls, ceiling and trim');
   await d.getByLabel('Unit price').fill('1200');
+  await unfocus(page);
   await page.waitForTimeout(600);
   // The line items and totals part of the dialog: landscape, reads well beside the phone shot.
   const box = await d.boundingBox();
@@ -133,6 +136,11 @@ try {
   await page.getByRole('button', { name: 'Send to client' }).click();
   await dialog(page).getByRole('button', { name: 'Send to client' }).click();
   await dialog(page).getByRole('button', { name: 'Done' }).click();
+  // A part payment (half), so the overview shows income next to what is still owed.
+  await page.getByRole('button', { name: 'Record payment' }).click();
+  await dialog(page).getByLabel('Amount (CAD)').fill('678.00');
+  await dialog(page).getByRole('button', { name: 'Record payment' }).click();
+  await page.locator('.sp-badge', { hasText: 'Part paid' }).waitFor();
 
   // An $800 subcontractor expense.
   await page.goto(`${BASE}/expenses`);
@@ -141,7 +149,7 @@ try {
   await dialog(page).getByAltText('The receipt you chose').waitFor();
   await dialog(page).getByLabel('Total paid (CAD)').fill('904.00');
   await dialog(page).getByLabel('GST/HST paid').fill('104.00');
-    await dialog(page).getByLabel('Category').selectOption('subcontractors');
+  await dialog(page).getByLabel('Category').selectOption('subcontractors');
   await dialog(page).getByRole('button', { name: 'Add a subcontractor' }).click();
   await dialog(page).getByLabel('Subcontractor name').fill('Marco Rossi Drywall');
   await dialog(page).getByRole('button', { name: 'Add', exact: true }).click();
@@ -152,8 +160,9 @@ try {
   // Overview: the content area without the sidebar.
   await page.goto(`${BASE}/`);
   await page.getByText('Owed to you').waitFor();
-  await page.getByText('$1,356.00').first().waitFor();
+  await page.getByText('$678.00').first().waitFor();
   await page.waitForLoadState('networkidle');
+  await unfocus(page);
   const m = await page.locator('#main').boundingBox();
   await save('overview.png', await page.screenshot({ clip: { x: m.x - 12, y: m.y + 20, width: m.width + 24, height: 664 } }));
 
@@ -170,6 +179,9 @@ try {
   await f.getByLabel('GST/HST paid').fill('104.00');
   await f.getByLabel('Category').selectOption('subcontractors');
   await f.getByLabel('Paid to (subcontractor)').selectOption({ label: 'Marco Rossi Drywall' });
+  // First-time wording: the label only turns to "Replace" once a photo is picked, which reads oddly in a promo shot.
+  await p.evaluate(() => document.querySelectorAll('label, span').forEach((n) => n.children.length === 0 && n.textContent === 'Replace receipt photo' && (n.textContent = 'Receipt photo')));
+  await unfocus(p);
   await p.waitForTimeout(500);
   await save('receipt.png', await p.screenshot({ clip: { x: 0, y: 0, width: 390, height: 745 } }));
   await phone.close();
