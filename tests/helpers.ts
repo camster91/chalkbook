@@ -77,7 +77,11 @@ export async function resetAuthState(): Promise<void> {
 
 // Inserts a user, a company and a session directly. Returns the cookie header value.
 export async function signUp(
-  opts: { email?: string; province?: Province; gstRegistered?: boolean; gstRegisteredFrom?: string | null; isAdmin?: boolean } = {},
+  opts: {
+    email?: string; province?: Province; gstRegistered?: boolean; gstRegisteredFrom?: string | null; isAdmin?: boolean;
+    // A registered company has a GST/HST number unless the test passes null.
+    gstNumber?: string | null;
+  } = {},
 ): Promise<{ cookie: string; companyId: string; userId: string }> {
   const userId = crypto.randomUUID();
   const companyId = crypto.randomUUID();
@@ -88,8 +92,8 @@ export async function signUp(
     env.DB
       .prepare(
         `INSERT INTO companies (id, name, province, gst_registered, gst_registered_from, year_end_month, created_at,
-           books_start, time_zone)
-         VALUES (?1, ?2, ?3, ?4, ?5, 12, ?6, ?7, 'America/Toronto')`,
+           books_start, time_zone, gst_number)
+         VALUES (?1, ?2, ?3, ?4, ?5, 12, ?6, ?7, 'America/Toronto', ?8)`,
       )
       .bind(
         companyId,
@@ -99,6 +103,7 @@ export async function signUp(
         registered ? (opts.gstRegisteredFrom === undefined ? '2020-01-01' : opts.gstRegisteredFrom) : null,
         now,
         now.slice(0, 10),
+        registered ? (opts.gstNumber === undefined ? '123456789RT0001' : opts.gstNumber) : null,
       ),
     env.DB.prepare(`INSERT INTO users (id, company_id, email, is_admin, created_at) VALUES (?1, ?2, ?3, ?4, ?5)`).bind(userId, companyId, email, opts.isAdmin ? 1 : 0, now),
   ]);

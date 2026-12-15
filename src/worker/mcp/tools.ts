@@ -326,7 +326,7 @@ const DEFS: ToolDef[] = [
     write: false,
     money: true,
     input: {},
-    run: async (c) => ok((await listJobs(c.cdb)).map(jobJson)),
+    run: async (c) => ok((await listJobs(c.cdb, c.company)).map(jobJson)),
   },
   {
     name: 'create_job',
@@ -706,7 +706,8 @@ function serviceFail(def: ToolDef, f: Failure, sentence?: string): ToolResult {
   const raw = 'field' in f ? f.field : undefined;
   const field = raw ? (def.fields?.[raw] ?? raw) : undefined;
   const extra = 'existingId' in f && f.existingId ? { existingId: f.existingId } : {};
-  return failResult(f.error, field, sentence ?? SENTENCES[f.error] ?? 'the request was refused', extra);
+  const own = 'message' in f && f.message ? f.message : undefined;
+  return failResult(f.error, field, sentence ?? own ?? SENTENCES[f.error] ?? 'the request was refused', extra);
 }
 
 // ---- the call ----

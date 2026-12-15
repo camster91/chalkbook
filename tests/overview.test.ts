@@ -85,8 +85,10 @@ describe('overview', () => {
       owedToYouCents: 7400 + 11300,
       overdueCents: 7400,
       depositsHeldCents: 700,
-      income: { cents: 3000, prevCents: 11300 + 900 },
-      expenses: { cents: 5000, prevCents: 2000 },
+      // Before tax: $30.00 of a $113.00 invoice is $26.55 before HST; $113.00 is $100.00; $9.00 is $7.96.
+      income: { cents: 2655, prevCents: 10000 + 796 },
+      // $50.00 with $5.75 tax claimable is $44.25 before tax.
+      expenses: { cents: 4425, prevCents: 2000 },
       // Q4 2026: 3 x 1300 collected (A, B, C) less 575 claimed back.
       hstSetAsideCents: 3900 - 575,
       unconfirmedCount: 0,
@@ -94,8 +96,8 @@ describe('overview', () => {
 
     // Three months: 2026-10-01..2026-12-14, before it 2026-07-01..2026-09-30.
     const o3 = await overview(companyId, { range: '3' });
-    expect(o3.income).toEqual({ cents: 3000 + 11300 + 900, prevCents: 0 });
-    expect(o3.expenses).toEqual({ cents: 7000, prevCents: 0 });
+    expect(o3.income).toEqual({ cents: 2655 + 10000 + 796, prevCents: 0 });
+    expect(o3.expenses).toEqual({ cents: 4425 + 2000, prevCents: 0 });
   });
 
   it('the set-aside figure never goes below zero, and is zero when the method is not supported', async () => {
@@ -127,11 +129,12 @@ describe('overview', () => {
     await pay(cookie, inv.id, 200, { paidDate: '2026-12-01' });
     await pay(cookie, inv.id, 400, { paidDate: '2026-10-31' });
     const o = await overview(companyId, {}, new Date('2026-12-01T01:00:00Z'));
-    expect(o.income).toEqual({ cents: 100, prevCents: 400 });
+    // Before tax ($500 + 13%): 100 -> 88, 200 -> 177, 400 -> 354.
+    expect(o.income).toEqual({ cents: 88, prevCents: 354 });
     // At 06:00 UTC Vancouver is still on Nov 30 while Toronto is on Dec 1.
-    expect((await overview(companyId, {}, new Date('2026-12-01T06:00:00Z'))).income).toEqual({ cents: 100, prevCents: 400 });
+    expect((await overview(companyId, {}, new Date('2026-12-01T06:00:00Z'))).income).toEqual({ cents: 88, prevCents: 354 });
     await setCompany(companyId, `time_zone = 'America/Toronto'`);
-    expect((await overview(companyId, {}, new Date('2026-12-01T06:00:00Z'))).income).toEqual({ cents: 200, prevCents: 100 });
+    expect((await overview(companyId, {}, new Date('2026-12-01T06:00:00Z'))).income).toEqual({ cents: 177, prevCents: 88 });
   });
 
   it('counts a payment on the first day of the range and leaves out the day before (today, by HTTP)', async () => {
@@ -142,7 +145,7 @@ describe('overview', () => {
     await pay(cookie, inv.id, 1234, { paidDate: first });
     await pay(cookie, inv.id, 4321, { paidDate: addDays(first, -1) });
     const o = await j(await api('/api/overview?range=1', get(cookie)));
-    expect(o.income).toEqual({ cents: 1234, prevCents: 4321 });
+    expect(o.income).toEqual({ cents: 1092, prevCents: 3824 }); // before 13% HST
   });
 
   it('unconfirmedCount matches the list to confirm', async () => {
@@ -390,32 +393,38 @@ describe('must register for GST/HST', () => {
   const create = (cookie: string, clientId: string, b: Json) =>
     api('/api/documents', post({ kind: 'invoice', clientId, lines: [line()], ...b }, cookie));
 
-  it('refuses an invoice that takes sales in one quarter past $30,000, from that sale on', async () => {
+  it('refuses sending an invoice that takes sales in one quarter past $30,000, from that sale on (drafts save)', async () => {
     const { cookie } = await signUp({ gstRegistered: false });
     const client = await newClient(cookie);
     await sentInvoice(cookie, client.id, { issueDate: '2026-01-15', lines: [line(2_000_000)] });
     const res = await create(cookie, client.id, { issueDate: '2026-02-10', lines: [line(1_500_000)] });
-    expect(res.status).toBe(422);
-    const body = await j(res);
+    expect(res.status).toBe(201);
+    const send = await api(`/api/documents/${(await j(res)).id}/send`, act(cookie));
+    expect(send.status).toBe(422);
+    const body = await j(send);
     expect(body).toMatchObject({ error: 'must_register_gst', chargeFrom: '2026-02-10', registerBy: '2026-03-11' });
-    expect(body.message).toContain('2026-02-10');
-    expect(body.message).toContain('2026-03-11');
-    // Nothing was created.
-    expect(((await (await api('/api/documents', get(cookie))).json()) as Json[]).length).toBe(1);
+    expect(body.message).toContain('February 10, 2026');
+    expect(body.message).toContain('March 11, 2026');
     // A smaller one is fine (near), and quotes are never refused.
-    expect((await create(cookie, client.id, { issueDate: '2026-02-10', lines: [line(900_000)] })).status).toBe(201);
-    expect((await create(cookie, client.id, { kind: 'quote', issueDate: '2026-02-10', lines: [line(5_000_000)] })).status).toBe(201);
+    const small = await j(await create(cookie, client.id, { issueDate: '2026-02-10', lines: [line(900_000)] }));
+    expect((await api(`/api/documents/${small.id}/send`, act(cookie))).status).toBe(200);
+    const q = await j(await create(cookie, client.id, { kind: 'quote', issueDate: '2026-02-10', lines: [line(5_000_000)] }));
+    expect((await api(`/api/documents/${q.id}/send`, act(cookie))).status).toBe(200);
   });
 
-  it('allows an invoice dated before the charge date', async () => {
+  it('allows sending an invoice dated before the charge date', async () => {
     const { cookie, companyId } = await signUp({ gstRegistered: false });
     const client = await newClient(cookie);
-    // Seeded directly: creating or sending a $35,000 invoice is itself refused.
+    // Seeded directly: sending a $35,000 invoice is itself refused.
     const big = await newDoc(cookie, client.id, { issueDate: '2026-01-15' });
     await env.DB.prepare(`UPDATE documents SET status = 'sent', subtotal_cents = 3500000 WHERE id = ?1 AND company_id = ?2`).bind(big.body.id, companyId).run();
-    expect((await create(cookie, client.id, { issueDate: '2026-01-10' })).status).toBe(201);
-    expect((await create(cookie, client.id, { issueDate: '2026-01-15' })).status).toBe(422);
-    expect((await create(cookie, client.id, { issueDate: '2026-03-01' })).status).toBe(422);
+    const sendOn = async (issueDate: string) => {
+      const d = await j(await create(cookie, client.id, { issueDate }));
+      return (await api(`/api/documents/${d.id}/send`, act(cookie))).status;
+    };
+    expect(await sendOn('2026-01-10')).toBe(200);
+    expect(await sendOn('2026-01-15')).toBe(422);
+    expect(await sendOn('2026-03-01')).toBe(422);
   });
 
   it('refuses sending the draft that crosses the limit; it stays a draft', async () => {
@@ -445,6 +454,7 @@ describe('must register for GST/HST', () => {
     const big = await newDoc(a.cookie, ca.id, { issueDate: '2026-01-15' });
     await env.DB.prepare(`UPDATE documents SET status = 'sent', subtotal_cents = 3500000 WHERE id = ?1`).bind(big.body.id).run();
     const cb = await newClient(b.cookie);
-    expect((await create(b.cookie, cb.id, { issueDate: '2026-02-01' })).status).toBe(201);
+    const d = await j(await create(b.cookie, cb.id, { issueDate: '2026-02-01' }));
+    expect((await api(`/api/documents/${d.id}/send`, act(b.cookie))).status).toBe(200);
   });
 });

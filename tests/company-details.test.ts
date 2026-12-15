@@ -4,7 +4,7 @@ import { api, get, post, resetAuthState, signInByLink, signUp } from './helpers'
 
 beforeEach(resetAuthState);
 
-const setup = { name: 'Maple Plumbing', province: 'ON', gstRegistered: true, gstRegisteredFrom: '2021-04-01', yearEndMonth: 12 };
+const setup = { name: 'Maple Plumbing', province: 'ON', gstRegistered: true, gstRegisteredFrom: '2021-04-01', gstNumber: '123456789RT0001', yearEndMonth: 12 };
 type Json = Record<string, unknown>;
 const j = async (r: Response) => (await r.json()) as Json;
 
@@ -24,7 +24,7 @@ describe('GST registration date', () => {
     const patch = await api('/api/company', post({ gstRegistered: true }, cookie, 'PATCH'));
     expect(patch.status).toBe(422);
     expect(await j(patch)).toMatchObject({ field: 'gstRegisteredFrom' });
-    const ok = await api('/api/company', post({ gstRegistered: true, gstRegisteredFrom: '2022-02-01' }, cookie, 'PATCH'));
+    const ok = await api('/api/company', post({ gstRegistered: true, gstRegisteredFrom: '2022-02-01', gstNumber: '123456789RT0001' }, cookie, 'PATCH'));
     expect(ok.status).toBe(200);
     expect(await j(ok)).toMatchObject({ gstRegistered: true, gstRegisteredFrom: '2022-02-01' });
   });
@@ -40,7 +40,7 @@ describe('GST registration date', () => {
   it('an unregistered company has no date; turning registration off clears it', async () => {
     const { cookie, res } = await createdCompany({ ...setup, gstRegistered: false });
     expect(await j(res)).toMatchObject({ gstRegistered: false, gstRegisteredFrom: null });
-    await api('/api/company', post({ gstRegistered: true, gstRegisteredFrom: '2022-02-01' }, cookie, 'PATCH'));
+    await api('/api/company', post({ gstRegistered: true, gstRegisteredFrom: '2022-02-01', gstNumber: '123456789RT0001' }, cookie, 'PATCH'));
     const off = await api('/api/company', post({ gstRegistered: false }, cookie, 'PATCH'));
     expect(await j(off)).toMatchObject({ gstRegistered: false, gstRegisteredFrom: null });
   });

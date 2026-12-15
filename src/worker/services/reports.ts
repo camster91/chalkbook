@@ -6,7 +6,10 @@ import { hstPeriods, type HstPeriod } from '../tax/periods';
 import { hstSummary, type HstSummary, type UnsupportedReason } from '../tax/summary';
 import { subTotals, type SubTotal } from '../tax/t5018';
 import type { CompanyDb } from '../tenant';
+import { listUnconfirmed } from './confirm';
+import { costsBetween, incomeBetween } from './income';
 import { checkDate, companyToday } from './ledger';
+import { tripsSummary, type TripSummary } from './trips';
 import { fail, ok, type Result } from './types';
 
 type Query = Record<string, string | undefined>;
@@ -70,6 +73,51 @@ export async function subsReport(cdb: CompanyDb, _company: CompanyRow, query: Qu
   const y = query.year;
   if (typeof y !== 'string' || !/^\d{4}$/.test(y) || Number(y) < 2000 || Number(y) > 2099) return fail(bad('year'));
   return ok(await subTotals(cdb, Number(y)));
+}
+
+// ---- year end ----
+
+export interface YearReport {
+  year: number;
+  from: string;
+  to: string;
+  // Before tax (income.ts).
+  incomeCents: number;
+  taxCollectedCents: number;
+  expensesCents: number;
+  profitCents: number;
+  mileage: TripSummary;
+  subs: SubTotal[];
+  unconfirmedCount: number;
+  beforeBooksStart: boolean;
+}
+
+// GET /api/reports/year?year=YYYY: one calendar year (sole proprietors always use the calendar
+// year; mileage rates and T5018 slips go by it too).
+export async function yearReport(cdb: CompanyDb, company: CompanyRow, query: Query): Promise<Result<YearReport>> {
+  const y = query.year;
+  if (typeof y !== 'string' || !/^\d{4}$/.test(y) || Number(y) < 2000 || Number(y) > 2099) return fail(bad('year'));
+  const from = `${y}-01-01`;
+  const to = `${y}-12-31`;
+  const [income, expensesCents, mileage, subs, unconfirmed] = await Promise.all([
+    incomeBetween(cdb, from, to),
+    costsBetween(cdb, company, from, to),
+    tripsSummary(cdb, company, { year: y }),
+    subTotals(cdb, Number(y)),
+    listUnconfirmed(cdb),
+  ]);
+  if (!mileage.ok) return mileage;
+  return ok({
+    year: Number(y), from, to,
+    incomeCents: income.incomeCents,
+    taxCollectedCents: income.taxCollectedCents,
+    expensesCents,
+    profitCents: income.incomeCents - expensesCents,
+    mileage: mileage.value,
+    subs,
+    unconfirmedCount: unconfirmed.length,
+    beforeBooksStart: company.books_start !== null && from < company.books_start,
+  });
 }
 
 // ---- cash flow ----

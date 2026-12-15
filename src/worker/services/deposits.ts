@@ -49,6 +49,17 @@ const COLUMNS = `id, client_id, job_id, amount_cents, received_date, method, app
 function getRow(cdb: CompanyDb, id: string): Promise<DepositRow | null> {
   return cdb.first<DepositRow>(`SELECT ${COLUMNS} FROM deposits WHERE company_id = ?1 AND id = ?2`, id);
 }
+export { getRow as getDepositRow };
+
+// Deposits a client has paid that are not applied to an invoice yet (and not removed), oldest first.
+export async function heldDeposits(cdb: CompanyDb, clientId: string): Promise<DepositOut[]> {
+  const rows = await cdb.all<DepositRow>(
+    `SELECT ${COLUMNS} FROM deposits WHERE company_id = ?1 AND client_id = ?2 AND removed_at IS NULL
+       AND applied_payment_id IS NULL ORDER BY received_date, rowid`,
+    clientId,
+  );
+  return rows.map(depositJson);
+}
 
 export async function listDeposits(cdb: CompanyDb): Promise<DepositOut[]> {
   const rows = await cdb.all<DepositRow>(
@@ -170,6 +181,36 @@ export async function restoreDeposit(
   return ok(depositJson({ ...before, removed_at: null }));
 }
 
+// The statements that turn an unapplied deposit into a payment of its full amount on an invoice,
+// dated the later of the received date and the invoice's issue date. The caller adds
+// statusStatement for the invoice after them, in the same batch.
+export function applyStatements(
+  dep: DepositRow,
+  documentId: string,
+  issueDate: string,
+  actor: Actor,
+): { statements: { sql: string; params: unknown[] }[]; after: DepositRow } {
+  const paymentId = newId();
+  const paidDate = dep.received_date > issueDate ? dep.received_date : issueDate;
+  const after: DepositRow = { ...dep, applied_document_id: documentId, applied_payment_id: paymentId };
+  return {
+    after,
+    statements: [
+      insertPayment({ id: paymentId, documentId, amountCents: dep.amount_cents, paidDate, method: dep.method }, actor, new Date().toISOString()),
+      {
+        sql: `UPDATE deposits SET applied_document_id = ?3, applied_payment_id = ?4, ${UNAPPLIED_GUARD(false)}
+         WHERE company_id = ?1 AND id = ?2`,
+        params: [dep.id, documentId, paymentId],
+      },
+      auditStatement({
+        ...actor, entity: 'payment', entityId: paymentId, action: 'create',
+        after: { documentId, amountCents: dep.amount_cents, paidDate, method: dep.method, depositId: dep.id },
+      }),
+      auditStatement({ ...actor, entity: 'deposit', entityId: dep.id, action: 'apply', before: depositJson(dep), after: depositJson(after) }),
+    ],
+  };
+}
+
 // POST /api/deposits/:id/apply { documentId }: becomes a payment of the full deposit on a sent or
 // partial invoice for the same client, dated the later of the received date and the issue date.
 export async function applyDeposit(
@@ -191,24 +232,9 @@ export async function applyDeposit(
   const problem = paymentProblem(doc, dep.amount_cents);
   if (problem) return fail(problem);
 
-  const paymentId = newId();
-  const paidDate = dep.received_date > doc.issue_date ? dep.received_date : doc.issue_date;
-  const after: DepositRow = { ...dep, applied_document_id: documentId, applied_payment_id: paymentId };
+  const { statements, after } = applyStatements(dep, documentId, doc.issue_date, actor);
   try {
-    await cdb.batch([
-      insertPayment({ id: paymentId, documentId, amountCents: dep.amount_cents, paidDate, method: dep.method }, actor, new Date().toISOString()),
-      {
-        sql: `UPDATE deposits SET applied_document_id = ?3, applied_payment_id = ?4, ${UNAPPLIED_GUARD(false)}
-         WHERE company_id = ?1 AND id = ?2`,
-        params: [id, documentId, paymentId],
-      },
-      statusStatement(documentId),
-      auditStatement({
-        ...actor, entity: 'payment', entityId: paymentId, action: 'create',
-        after: { documentId, amountCents: dep.amount_cents, paidDate, method: dep.method, depositId: id },
-      }),
-      auditStatement({ ...actor, entity: 'deposit', entityId: id, action: 'apply', before: depositJson(dep), after: depositJson(after) }),
-    ]);
+    await cdb.batch([...statements, statusStatement(documentId)]);
   } catch (e) {
     if (!isGuardError(e)) throw e;
     const nowDep = await getRow(cdb, id);

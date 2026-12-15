@@ -7,7 +7,7 @@
 // users.notifications_seen_at. `unseen` is true when an item is later than that (or there are
 // items and it was never set). Links are app paths.
 import type { CompanyRow } from '../company';
-import { formatCents } from '../format';
+import { formatCents, humanDate } from '../format';
 import { receiptFlags } from '../tax/itc';
 import type { CompanyDb } from '../tenant';
 import { listUnconfirmed } from './confirm';
@@ -70,7 +70,7 @@ export async function listNotifications(
         ? {
             kind: 'small_supplier',
             title: 'You need to register for GST/HST',
-            body: `Your sales passed $30,000. Charge GST/HST from ${small.chargeFrom} and register by ${small.registerBy}.`,
+            body: `Your sales passed $30,000. Charge GST/HST from ${humanDate(small.chargeFrom)} and register with the CRA by ${humanDate(small.registerBy)}. Then turn it on in Settings.`,
             link: '/settings',
             at: small.chargeFrom,
           }

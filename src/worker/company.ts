@@ -64,8 +64,20 @@ export function companyJson(r: CompanyRow) {
     nextInvoiceNumber: r.next_invoice_number ?? 1,
     nextQuoteNumber: r.next_quote_number ?? 1,
     hasLogo: r.logo_key !== null,
+    // Setup asks only the essentials; Settings asks for the rest once. Until the year end (with
+    // the filing frequency beside it) and an address are saved, Settings shows a reminder card.
+    detailsConfirmed: r.address_line1 !== null && r.year_end_month !== null,
   };
 }
+
+// A company registered for GST/HST must have its number: it goes on every invoice, and the client
+// needs it to claim the tax back.
+export const GST_NUMBER_REQUIRED: Fail = {
+  status: 422,
+  error: 'gst_number_required',
+  field: 'gstNumber',
+  message: 'Enter your GST/HST number, like 123456789RT0001. It goes on your invoices.',
+};
 
 // The companies table has no company_id column (its id is the company), so it cannot go
 // through companyDb. Callers pass the id from the signed-in user's session, never from input.
@@ -83,6 +95,7 @@ export async function createCompany(
   if (isFail(f)) return f;
   const registered = f.gstRegistered === true;
   if (registered && !f.gstRegisteredFrom) return bad('gstRegisteredFrom');
+  if (registered && !f.gstNumber) return GST_NUMBER_REQUIRED;
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   const timeZone = f.timeZone ?? timeZoneFor(f.province!);
@@ -105,7 +118,7 @@ export async function createCompany(
         f.hstFiling ?? 'annual',
         f.usesQuickMethod ? 1 : 0,
         f.allSalesTaxable === false ? 0 : 1,
-        f.yearEndMonth,
+        f.yearEndMonth ?? null,
         now,
         timeZone,
         f.booksStart ?? todayIn(timeZone),
@@ -180,6 +193,11 @@ export async function updateCompany(
         ? before.gst_registered_from
         : null;
   if (registered && !from) return bad('gstRegisteredFrom');
+  // A change to the GST/HST fields must leave a registered company with its number. An older
+  // company registered without one can still save other details; sending invoices is refused
+  // until the number is added (documents.ts sendCheck).
+  const touchesGst = f.gstRegistered !== undefined || f.gstNumber !== undefined || f.gstRegisteredFrom !== undefined;
+  if (registered && !gstNumber && touchesGst) return GST_NUMBER_REQUIRED;
   const nextInvoice = await checkNumber(db, before, 'invoice', f.nextInvoiceNumber);
   if (isFail(nextInvoice)) return nextInvoice;
   const nextQuote = await checkNumber(db, before, 'quote', f.nextQuoteNumber);

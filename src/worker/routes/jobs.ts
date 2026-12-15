@@ -15,7 +15,7 @@ async function company(c: { env: { DB: D1Database }; var: AppEnv['Variables'] })
 
 const actorOf = (c: { var: AppEnv['Variables'] }): Actor => ({ actor: 'user', userId: c.var.user.id });
 
-jobRoutes.get('/', async (c) => c.json((await listJobs(c.var.cdb)).map(jobJson)));
+jobRoutes.get('/', async (c) => c.json((await listJobs(c.var.cdb, await company(c))).map(jobJson)));
 
 jobRoutes.post('/', async (c) => {
   const co = await company(c);
@@ -26,7 +26,7 @@ jobRoutes.post('/', async (c) => {
 });
 
 jobRoutes.get('/:id', async (c) => {
-  const row = await getJob(c.var.cdb, c.req.param('id'));
+  const row = await getJob(c.var.cdb, await company(c), c.req.param('id'));
   if (!row) return c.json({ error: 'not_found' }, 404);
   return c.json(jobJson(row));
 });

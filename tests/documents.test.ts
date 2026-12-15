@@ -85,7 +85,7 @@ describe('tax on documents', () => {
 
 describe('tax is worked out again on send, convert and edit', () => {
   const register = (cookie: string, from: string) =>
-    api('/api/company', post({ gstRegistered: true, gstRegisteredFrom: from }, cookie, 'PATCH'));
+    api('/api/company', post({ gstRegistered: true, gstRegisteredFrom: from, gstNumber: '123456789RT0001' }, cookie, 'PATCH'));
 
   it('blocked by must_register, then registered: send charges tax', async () => {
     const { cookie } = await signUp({ gstRegistered: false });

@@ -3,6 +3,7 @@ import { bad, isFail, type Fail } from '../company-fields';
 import type { CompanyRow } from '../company';
 import { isProvince, type Province } from '../tax/rates';
 import { newId, type CompanyDb } from '../tenant';
+import { claimableFrom, preTaxExpense, preTaxPayment } from './income';
 import { fail, inUse, notFound, ok, type Actor, type Result } from './types';
 
 export interface JobRow {
@@ -13,6 +14,9 @@ export interface JobRow {
   province: Province;
   status: 'quoted' | 'active' | 'done';
   created_at: string;
+  income_cents: number;
+  tax_collected_cents: number;
+  costs_cents: number;
   profit_cents: number;
 }
 
@@ -25,6 +29,10 @@ export function jobJson(r: JobRow) {
     province: r.province,
     status: r.status,
     createdAt: r.created_at,
+    // All before tax (see income.ts); taxCollectedCents is the GST/HST part of the payments.
+    incomeCents: r.income_cents,
+    taxCollectedCents: r.tax_collected_cents,
+    costsCents: r.costs_cents,
     profitCents: r.profit_cents,
   };
 }
@@ -32,23 +40,29 @@ export function jobJson(r: JobRow) {
 const MAX_TEXT = 200;
 const STATUSES = ['quoted', 'active', 'done'] as const;
 
-// Payments on the job's invoices minus the job's expenses, each summed in its own subquery so
-// the two never multiply each other. Removed payments and expenses are left out.
+// Income before tax on the job's invoices minus its costs before tax (income.ts), each summed in
+// its own subquery so the two never multiply each other. Removed payments and expenses are left
+// out. ?2 is claimableFrom(company).
+const PAID_ON_JOB = (expr: string) => `(SELECT COALESCE(SUM(${expr}), 0) FROM payments p
+       JOIN documents d ON d.id = p.document_id AND d.company_id = ?1
+       WHERE p.company_id = ?1 AND p.removed_at IS NULL AND d.job_id = j.id AND d.kind = 'invoice')`;
+const INCOME = PAID_ON_JOB(preTaxPayment('p', 'd'));
+const COSTS = `(SELECT COALESCE(SUM(${preTaxExpense('e', '?2')}), 0) FROM expenses e
+       WHERE e.company_id = ?1 AND e.removed_at IS NULL AND e.job_id = j.id)`;
 const SELECT_JOB = `
   SELECT j.id, j.name, j.client_id, j.address, j.province, j.status, j.created_at,
-    (SELECT COALESCE(SUM(p.amount_cents), 0) FROM payments p
-       JOIN documents d ON d.id = p.document_id AND d.company_id = ?1
-       WHERE p.company_id = ?1 AND p.removed_at IS NULL AND d.job_id = j.id AND d.kind = 'invoice')
-    - (SELECT COALESCE(SUM(e.total_cents), 0) FROM expenses e
-       WHERE e.company_id = ?1 AND e.removed_at IS NULL AND e.job_id = j.id) AS profit_cents
+    ${INCOME} AS income_cents,
+    ${PAID_ON_JOB('p.amount_cents')} - ${INCOME} AS tax_collected_cents,
+    ${COSTS} AS costs_cents,
+    ${INCOME} - ${COSTS} AS profit_cents
   FROM jobs j`;
 
-export async function listJobs(cdb: CompanyDb): Promise<JobRow[]> {
-  return cdb.all<JobRow>(`${SELECT_JOB} WHERE j.company_id = ?1 ORDER BY j.created_at DESC, j.id`);
+export async function listJobs(cdb: CompanyDb, company: CompanyRow): Promise<JobRow[]> {
+  return cdb.all<JobRow>(`${SELECT_JOB} WHERE j.company_id = ?1 ORDER BY j.created_at DESC, j.id`, claimableFrom(company));
 }
 
-export function getJob(cdb: CompanyDb, id: string): Promise<JobRow | null> {
-  return cdb.first<JobRow>(`${SELECT_JOB} WHERE j.company_id = ?1 AND j.id = ?2`, id);
+export function getJob(cdb: CompanyDb, company: CompanyRow, id: string): Promise<JobRow | null> {
+  return cdb.first<JobRow>(`${SELECT_JOB} WHERE j.company_id = ?1 AND j.id = ?3`, claimableFrom(company), id);
 }
 
 interface Fields {
@@ -114,7 +128,8 @@ export async function createJob(
   const id = newId();
   const row: JobRow = {
     id, name: f.name, client_id: f.client_id, address: f.address ?? null, province: f.province,
-    status: f.status, created_at: new Date().toISOString(), profit_cents: 0,
+    status: f.status, created_at: new Date().toISOString(),
+    income_cents: 0, tax_collected_cents: 0, costs_cents: 0, profit_cents: 0,
   };
   await cdb.batch([
     {
@@ -134,7 +149,7 @@ export async function updateJob(
   input: unknown,
   actor: Actor,
 ): Promise<Result<JobRow>> {
-  const before = await getJob(cdb, id);
+  const before = await getJob(cdb, company, id);
   if (!before) return notFound;
   const p = await parseJob(cdb, company, input, true);
   if (isFail(p)) return fail(p);
@@ -162,11 +177,11 @@ const JOB_REFS: [string, string][] = [
 
 export async function deleteJob(
   cdb: CompanyDb,
-  _company: CompanyRow,
+  company: CompanyRow,
   id: string,
   actor: Actor,
 ): Promise<Result<true>> {
-  const before = await getJob(cdb, id);
+  const before = await getJob(cdb, company, id);
   if (!before) return notFound;
   for (const [table, col] of JOB_REFS) {
     const hit = await cdb.first(`SELECT 1 AS x FROM ${table} WHERE company_id = ?1 AND ${col} = ?2 LIMIT 1`, id);

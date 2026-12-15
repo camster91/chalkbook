@@ -22,7 +22,7 @@ documentRoutes.patch('/:id', async (c) =>
   reply(c, await updateDocument(c.var.cdb, await company(c), c.req.param('id'), await body(c), actorOf(c))));
 
 documentRoutes.post('/:id/send', async (c) =>
-  reply(c, await sendDocument(c.var.cdb, await company(c), c.req.param('id'), actorOf(c))));
+  reply(c, await sendDocument(c.var.cdb, await company(c), c.req.param('id'), actorOf(c), new Date(), await body(c))));
 
 documentRoutes.post('/:id/convert', async (c) =>
   reply(c, await convertQuote(c.var.cdb, await company(c), c.req.param('id'), actorOf(c)), 201));

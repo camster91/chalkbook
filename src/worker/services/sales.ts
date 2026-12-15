@@ -1,6 +1,7 @@
 // Sales for the small supplier check, and the refusal of an invoice that an unregistered company
 // may not issue without charging GST/HST.
 import type { CompanyRow } from '../company';
+import { humanDate } from '../format';
 import { COUNTED_INVOICE } from '../tax/summary';
 import { smallSupplierCheck, type SmallSupplier } from '../tax/threshold';
 import type { CompanyDb } from '../tenant';
@@ -21,7 +22,7 @@ export async function smallSupplierFor(cdb: CompanyDb, company: CompanyRow, now:
   return smallSupplierCheck(await countedSales(cdb), companyToday(company, now));
 }
 
-// For an unregistered company creating or sending an invoice: the check runs over the counted
+// For an unregistered company sending an invoice (drafts can always be saved): the check runs over the counted
 // sales plus this invoice, as of the later of today and its issue date. Refused when the invoice
 // is dated on or after the first date GST/HST must be charged.
 export async function mustRegisterProblem(
@@ -43,7 +44,8 @@ export async function mustRegisterProblem(
     chargeFrom: r.chargeFrom,
     registerBy: r.registerBy,
     message:
-      `Your sales have passed the $30,000 small supplier limit. You must charge GST/HST from ${r.chargeFrom} ` +
-      `and register by ${r.registerBy}. Register for GST/HST, then turn it on in Company settings.`,
+      `Your sales have passed $30,000, so you must charge GST/HST from ${humanDate(r.chargeFrom)} ` +
+      `and register with the CRA by ${humanDate(r.registerBy)}. You can still save drafts. ` +
+      `Once you are registered, turn on "Registered for GST/HST" in Settings and add your GST/HST number, then send.`,
   };
 }

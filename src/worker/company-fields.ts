@@ -2,7 +2,8 @@ import { normalizeEmail } from './auth/magic';
 import { isProvince, type Province } from './tax/rates';
 import { isDate, isTimeZone } from './timezone';
 
-export type Fail = { status: 422; error: string; field?: string };
+// `message` is a plain sentence for the person (the app shows it as is; MCP tools pass it on).
+export type Fail = { status: 422; error: string; field?: string; message?: string };
 
 export const bad = (field: string, error = 'invalid_input'): Fail => ({ status: 422, error, field });
 // A Fail has a numeric status and a string error; a record with its own `status` field
@@ -48,8 +49,13 @@ const TEXT_LIMITS = {
 
 const MAX_NUMBER = 999_999_999;
 
-// Validates the fields present in `body`. For setup (`partial` false) name, province,
-// gstRegistered and yearEndMonth are required and the rest take defaults. The rule that
+const tidyPostal = (t: string) => {
+  const c = t.replace(/\s+/g, '').toUpperCase();
+  return /^[A-Z]\d[A-Z]\d[A-Z]\d$/.test(c) ? `${c.slice(0, 3)} ${c.slice(3)}` : t;
+};
+
+// Validates the fields present in `body`. For setup (`partial` false) name, province and
+// gstRegistered are required and the rest take defaults (the year end stays unset until Settings). The rule that
 // registering needs a date depends on stored state, so the caller checks it.
 export function parseFields(body: unknown, partial: boolean): Partial<Fields> | Fail {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return bad('body');
@@ -82,7 +88,7 @@ export function parseFields(body: unknown, partial: boolean): Partial<Fields> | 
     // GST/HST program account format only (e.g. 123456789RT0001). A bare 9-digit number is
     // refused, which also keeps social insurance numbers out.
     if (typeof b.gstNumber !== 'string') return bad('gstNumber');
-    const compact = b.gstNumber.replace(/\s+/g, '');
+    const compact = b.gstNumber.replace(/[\s-]+/g, '').toUpperCase();
     if (compact && !/^\d{9}RT\d{4}$/.test(compact)) return bad('gstNumber');
     out.gstNumber = compact || null;
   } else if (b.gstNumber === null) out.gstNumber = null;
@@ -91,7 +97,7 @@ export function parseFields(body: unknown, partial: boolean): Partial<Fields> | 
     const m = b.yearEndMonth;
     if (typeof m !== 'number' || !Number.isInteger(m) || m < 1 || m > 12) return bad('yearEndMonth');
     out.yearEndMonth = m;
-  } else if (!partial) return bad('yearEndMonth');
+  }
 
   if (has('hstFiling')) {
     if (b.hstFiling !== 'monthly' && b.hstFiling !== 'quarterly' && b.hstFiling !== 'annual') return bad('hstFiling');
@@ -119,7 +125,9 @@ export function parseFields(body: unknown, partial: boolean): Partial<Fields> | 
     if (v !== null && typeof v !== 'string') return bad(k);
     const t = typeof v === 'string' ? v.trim() : '';
     if (t.length > max) return bad(k);
-    out[k] = t || null;
+    // Postal codes are kept tidy: "m4k1n2" is stored as "M4K 1N2".
+    const tidy = k === 'postalCode' ? tidyPostal(t) : t;
+    out[k] = tidy || null;
   }
   if (has('email')) {
     if (b.email !== null && typeof b.email !== 'string') return bad('email');

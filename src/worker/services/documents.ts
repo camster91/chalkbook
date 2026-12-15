@@ -6,10 +6,11 @@ import { taxable } from '../tax/eligibility';
 import { rateFor, type Province } from '../tax/rates';
 import { newId, type CompanyDb } from '../tenant';
 import {
-  addDays, checkDate, companyToday, isGuardError, listPaymentRows, paymentJson, type PaymentOut,
+  addDays, checkDate, companyToday, isGuardError, listPaymentRows, paymentJson, statusStatement, type PaymentOut,
 } from './ledger';
+import { applyStatements, getDepositRow, heldDeposits, type DepositOut, type DepositRow } from './deposits';
 import { mustRegisterProblem } from './sales';
-import { aiClears, conflict, fail, notFound, ok, type Actor, type Result } from './types';
+import { aiClears, conflict, fail, notFound, ok, type Actor, type Failure, type Result } from './types';
 
 export type DocKind = 'quote' | 'invoice';
 export type DocStatus = 'draft' | 'sent' | 'accepted' | 'declined' | 'partial' | 'paid' | 'void';
@@ -90,7 +91,34 @@ export function documentJson(r: DocumentRow) {
     createdAt: r.created_at,
   };
 }
-export type DocumentOut = ReturnType<typeof documentJson> & { lines?: LineOut[]; payments?: PaymentOut[] };
+export interface Totals {
+  taxLabel: string;
+  taxBp: number;
+  subtotalCents: number;
+  taxCents: number;
+  totalCents: number;
+}
+
+// A draft's stored totals are what was worked out when it was last saved. Sending works tax out
+// again (registration, its date and rates may have changed since), so a draft read also carries
+// what sending would do now: `totals` are the figures it would go out with (null if it cannot be
+// sent as it is), `changed` says they differ from the stored ones, and `problem` is why sending
+// would be refused. The app shows these, never its own tax maths.
+export interface SendPreview {
+  totals: Totals | null;
+  changed: boolean;
+  problem: { error: string; message: string | null } | null;
+}
+
+export type DocumentOut = ReturnType<typeof documentJson> & {
+  lines?: LineOut[];
+  payments?: PaymentOut[];
+  // Drafts only.
+  sendPreview?: SendPreview;
+  // Invoices that can still take a payment (draft, sent, partial): the client's deposits that are
+  // not applied to any invoice yet.
+  heldDeposits?: DepositOut[];
+};
 
 // ?2 is always "today" in the company's time zone; it decides Overdue. Stored status never changes.
 const DISPLAY = `CASE
@@ -139,7 +167,58 @@ export async function getDocument(
   const row = await getRow(cdb, id, companyToday(company, now));
   if (!row) return notFound;
   const [lines, payments] = await Promise.all([getLines(cdb, id), listPaymentRows(cdb, id)]);
-  return ok({ ...documentJson(row), lines: lines.map(lineJson), payments: payments.map(paymentJson) });
+  const out: DocumentOut = { ...documentJson(row), lines: lines.map(lineJson), payments: payments.map(paymentJson) };
+  if (row.status === 'draft') out.sendPreview = await sendPreview(cdb, company, row, lines.map(lineJson), now);
+  if (row.kind === 'invoice' && ['draft', 'sent', 'partial'].includes(row.status)) {
+    out.heldDeposits = await heldDeposits(cdb, row.client_id);
+  }
+  return ok(out);
+}
+
+const totalsOf = (v: Totals): Totals => ({
+  taxLabel: v.taxLabel, taxBp: v.taxBp, subtotalCents: v.subtotalCents, taxCents: v.taxCents, totalCents: v.totalCents,
+});
+
+const failMessage = (f: Failure): string | null => ('message' in f && typeof f.message === 'string' ? f.message : null);
+
+async function sendPreview(cdb: CompanyDb, company: CompanyRow, row: DocumentRow, lines: LineOut[], now: Date): Promise<SendPreview> {
+  const c = await sendCheck(cdb, company, row, lines, now);
+  if ('fail' in c) {
+    const totals = c.v ? totalsOf(c.v) : null;
+    return {
+      totals,
+      changed: totals ? totals.totalCents !== row.total_cents || totals.taxCents !== row.tax_cents : false,
+      problem: { error: c.fail.error, message: failMessage(c.fail) },
+    };
+  }
+  const totals = totalsOf(c.v);
+  return { totals, changed: totals.totalCents !== row.total_cents || totals.taxCents !== row.tax_cents, problem: null };
+}
+
+export const GST_NUMBER_REQUIRED_MESSAGE =
+  'Add your GST/HST number in Settings before you send invoices. Your client needs it on the invoice to claim back the tax.';
+
+// Everything sending a draft checks, in order: the document is still valid (client, job, rate),
+// a registered company has its GST/HST number (invoices), and an unregistered company has not
+// passed $30,000 (see sales.ts). `v` is the figures it would go out with, when they can be worked out.
+async function sendCheck(
+  cdb: CompanyDb,
+  company: CompanyRow,
+  cur: DocumentRow,
+  lines: LineOut[],
+  now: Date,
+): Promise<{ v: Checked } | { fail: Failure; v?: Checked }> {
+  const v = await checkInput(cdb, company, {
+    kind: cur.kind, clientId: cur.client_id, jobId: cur.job_id, issueDate: cur.issue_date, dueDate: cur.due_date,
+    notes: cur.notes, lines,
+  });
+  if (isFail(v)) return { fail: v };
+  if (cur.kind === 'invoice' && company.gst_registered === 1 && !company.gst_number) {
+    return { v, fail: { status: 422, error: 'gst_number_required', field: 'gstNumber', message: GST_NUMBER_REQUIRED_MESSAGE } };
+  }
+  const must = await mustRegisterProblem(cdb, company, v, now);
+  if (must) return { v, fail: must };
+  return { v };
 }
 
 // ---- list ----
@@ -397,8 +476,7 @@ export async function createDocument(
   if (isFail(b)) return fail(b);
   const v = await checkInput(cdb, company, b);
   if (isFail(v)) return fail(v);
-  const must = await mustRegisterProblem(cdb, company, v, now);
-  if (must) return fail(must);
+  // Past the $30,000 line a draft can still be saved; only sending is refused (sendCheck).
   const res = await insertDocument(cdb, v, actor);
   if (!res.ok) return res;
   return getDocument(cdb, company, res.value, now);
@@ -470,26 +548,33 @@ export async function updateDocument(
 
 // Sending works out tax again from the stored fields, so a draft made before the company
 // registered (or stopped being registered), or before a rate change, goes out with today's
-// rules for its own issue date. A $0 invoice has nothing to collect, so it is paid at once.
+// rules for its own issue date (the draft read shows these figures first, see SendPreview).
+// A $0 invoice has nothing to collect, so it is paid at once.
+// `input.depositIds` (app only): held deposits of the same client to apply in the same step,
+// each as a payment of its full amount. They must add up to no more than the total.
 export async function sendDocument(
   cdb: CompanyDb,
   company: CompanyRow,
   id: string,
   actor: Actor,
   now: Date = new Date(),
+  input: unknown = {},
 ): Promise<Result<DocumentOut>> {
   const cur = await getRow(cdb, id, companyToday(company, now));
   if (!cur) return notFound;
   if (cur.status !== 'draft') return conflict('invalid_status');
+  const deposits = await checkDeposits(cdb, cur, input);
+  if (isFail(deposits)) return fail(deposits);
   const lines = (await getLines(cdb, id)).map(lineJson);
-  const v = await checkInput(cdb, company, {
-    kind: cur.kind, clientId: cur.client_id, jobId: cur.job_id, issueDate: cur.issue_date, dueDate: cur.due_date,
-    notes: cur.notes, lines,
-  });
-  if (isFail(v)) return fail(v);
-  const must = await mustRegisterProblem(cdb, company, v, now);
-  if (must) return fail(must);
+  const c = await sendCheck(cdb, company, cur, lines, now);
+  if ('fail' in c) return fail(c.fail);
+  const v = c.v;
+  const held = deposits.reduce((n, d) => n + d.amount_cents, 0);
+  if (held > v.totalCents) {
+    return fail({ status: 422, error: 'over_balance', field: 'depositIds', message: 'These deposits add up to more than the invoice total.' });
+  }
   const to: DocStatus = cur.kind === 'invoice' && v.totalCents === 0 ? 'paid' : 'sent';
+  const applying = deposits.map((d) => applyStatements(d, id, cur.issue_date, actor).statements).flat();
   try {
     await cdb.batch([
       {
@@ -506,12 +591,38 @@ export async function sendDocument(
         after: { status: to, taxProvince: v.taxProvince, taxLabel: v.taxLabel, taxBp: v.taxBp,
           subtotalCents: v.subtotalCents, taxCents: v.taxCents, totalCents: v.totalCents },
       }),
+      ...applying,
+      ...(applying.length ? [statusStatement(id)] : []),
     ]);
   } catch (e) {
-    if (isGuardError(e)) return conflict('invalid_status');
-    throw e;
+    if (!isGuardError(e)) throw e;
+    const now2 = await getRow(cdb, id, companyToday(company, now));
+    if (now2 && now2.status === 'draft' && deposits.length) return conflict('applied');
+    return conflict('invalid_status');
   }
   return getDocument(cdb, company, id, now);
+}
+
+const MAX_DEPOSITS = 20;
+
+// The deposits named in a send: unapplied, not removed, of this invoice's client.
+async function checkDeposits(cdb: CompanyDb, cur: DocumentRow, input: unknown): Promise<DepositRow[] | Fail> {
+  if (input === null || input === undefined) return [];
+  if (typeof input !== 'object' || Array.isArray(input)) return bad('body');
+  const ids = (input as Record<string, unknown>).depositIds;
+  if (ids === undefined) return [];
+  if (!Array.isArray(ids) || ids.length > MAX_DEPOSITS || new Set(ids).size !== ids.length) return bad('depositIds');
+  if (ids.length && cur.kind !== 'invoice') return bad('depositIds');
+  const out: DepositRow[] = [];
+  for (const depId of ids) {
+    if (typeof depId !== 'string' || depId === '' || depId.length > MAX_ID) return bad('depositIds');
+    const d = await getDepositRow(cdb, depId);
+    if (!d || d.removed_at) return bad('depositIds');
+    if (d.applied_payment_id) return { status: 422, error: 'applied', field: 'depositIds', message: 'That deposit is already on an invoice.' };
+    if (d.client_id !== cur.client_id) return { status: 422, error: 'wrong_client', field: 'depositIds' };
+    out.push(d);
+  }
+  return out;
 }
 
 // A quote becomes a new draft invoice, dated today, with the same client, job, notes and lines;
@@ -532,8 +643,6 @@ export async function convertQuote(
     kind: 'invoice', clientId: cur.client_id, jobId: cur.job_id, issueDate: companyToday(company, now), notes: cur.notes, lines,
   });
   if (isFail(v)) return fail(v);
-  const must = await mustRegisterProblem(cdb, company, v, now);
-  if (must) return fail(must);
   const res = await insertDocument(cdb, v, actor, (invoiceId) => [
     {
       sql: `UPDATE documents SET status = CASE WHEN status IN ('draft', 'sent') THEN 'accepted' ELSE NULL END
@@ -634,7 +743,9 @@ export async function documentView(
 ): Promise<DocumentView | null> {
   const res = await getDocument(cdb, company, id, now);
   if (!res.ok) return null;
-  const d = res.value;
+  // A draft's PDF shows what it would be sent with now, never stale stored totals.
+  const fresh = res.value.sendPreview?.totals;
+  const d = fresh ? { ...res.value, ...fresh, balanceCents: fresh.totalCents - res.value.paidCents } : res.value;
   const client = await cdb.first<{
     name: string; address_line1: string | null; address_line2: string | null; city: string | null;
     province: string | null; postal_code: string | null;

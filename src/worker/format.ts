@@ -34,3 +34,11 @@ export function addressLines(a: {
   const last = [cityLine, a.postalCode].filter(Boolean).join('  ');
   return [a.addressLine1, a.addressLine2, last].filter((x): x is string => !!x);
 }
+
+const FULL_MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+/** "2027-02-10" -> "February 10, 2027", split from the string so no time zone can move the day. */
+export const humanDate = (d: string) => `${FULL_MONTHS[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8, 10))}, ${d.slice(0, 4)}`;

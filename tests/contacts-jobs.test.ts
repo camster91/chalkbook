@@ -344,7 +344,7 @@ describe('jobs', () => {
     expect((await api(`/api/jobs/${job.id}`, del(b.cookie))).status).toBe(404);
   });
 
-  it('profitCents is 0 with no data, then payments minus expenses (removed rows left out)', async () => {
+  it('profitCents is 0 with no data, then payments minus expenses (removed rows left out; no tax here, see polish.test.ts)', async () => {
     const { cookie, companyId } = await signUp();
     const client = (await newContact(cookie)).body;
     const job = (await newJob(cookie, client.id)).body;
@@ -352,7 +352,7 @@ describe('jobs', () => {
 
     const now = new Date().toISOString();
     const run = (sql: string, ...p: unknown[]) => env.DB.prepare(sql).bind(companyId, ...p).run();
-    await run(`INSERT INTO documents (id, company_id, client_id, job_id, kind, number, issue_date, tax_province, created_at) VALUES ('inv', ?1, ?2, ?3, 'invoice', '1', '2024-01-01', 'ON', ?4)`, client.id, job.id, now);
+    await run(`INSERT INTO documents (id, company_id, client_id, job_id, kind, number, issue_date, tax_province, created_at, subtotal_cents, total_cents) VALUES ('inv', ?1, ?2, ?3, 'invoice', '1', '2024-01-01', 'ON', ?4, 100000, 100000)`, client.id, job.id, now);
     await run(`INSERT INTO payments (id, company_id, document_id, amount_cents, paid_date, method) VALUES ('pay1', ?1, 'inv', 100000, '2024-01-02', 'cash')`);
     await run(`INSERT INTO expenses (id, company_id, job_id, expense_date, category, total_cents, created_at) VALUES ('ex1', ?1, ?2, '2024-01-02', 'materials', 30000, ?3)`, job.id, now);
     await run(`INSERT INTO expenses (id, company_id, job_id, expense_date, category, total_cents, created_at) VALUES ('ex2', ?1, ?2, '2024-01-03', 'fuel', 5000, ?3)`, job.id, now);
