@@ -42,6 +42,7 @@ function DocumentPage({ id }: { id: string }) {
   const [removed, setRemoved] = useState<Payment | null>(null);
   const [problem, setProblem] = useState('');
   const [busy, run] = useBusy();
+  const [copyBox, setCopyBox] = useState(false);
   const d = res.data;
   useTitle(d ? `${kindWord(d)} ${d.number}` : 'Invoice', APP_NAME);
 
@@ -68,7 +69,8 @@ function DocumentPage({ id }: { id: string }) {
       await navigator.clipboard.writeText(link);
       toast('Client link copied.');
     } catch {
-      setProblem(`Copy this link: ${link}`);
+      // The browser would not copy: show the link in a field to copy by hand.
+      setCopyBox(true);
     }
   }
 
@@ -137,7 +139,7 @@ function DocumentPage({ id }: { id: string }) {
               Record payment
             </button>
           )}
-          {d.status !== 'draft' && (
+          {d.status !== 'draft' && d.status !== 'void' && (
             <button type="button" className="sp-button sp-secondary" onClick={copyLink}>
               <Icon name="link" />
               Copy client link
@@ -151,6 +153,13 @@ function DocumentPage({ id }: { id: string }) {
       </div>
 
       <div className="notices">
+        {copyBox && (
+          <Notice tone="info">
+            <Field label="Client link" hint="Copy it and send it to your client.">
+              <input className="sp-input" readOnly value={link} onFocus={(e) => e.target.select()} />
+            </Field>
+          </Notice>
+        )}
         {problem && (
           <Notice tone="negative" alert>
             {problem}
@@ -293,8 +302,9 @@ function DocumentPage({ id }: { id: string }) {
         }}
         problem={(e) => (e instanceof ApiError && e.error === 'has_payments' ? 'This invoice has payments. Remove them first.' : errorMessage(e))}
       >
-        {d.number} for {d.clientName} ({formatCents(d.totalCents)}) will be marked void. It stops counting as money owed to you and
-        drops out of your GST/HST summary. This cannot be undone.
+        {d.status === 'draft'
+          ? `${d.number} for ${d.clientName} (${formatCents(d.totalCents)}) will be marked void. It was never sent, so no totals change. This cannot be undone.`
+          : `${d.number} for ${d.clientName} (${formatCents(d.totalCents)}) will be marked void. It stops counting as money owed to you and drops out of your GST/HST summary. This cannot be undone.`}
       </Confirm>
       <Confirm
         open={removing !== null}

@@ -361,3 +361,38 @@ describe('editing a sent quote', () => {
     expect(screen.queryByText(/Nothing has been sent/)).toBeNull();
   });
 });
+
+describe('DocumentView wording and the client link', () => {
+  function show(d: Record<string, unknown>) {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => (url === `/api/documents/${d.id}` ? json(200, d) : json(200, []))));
+    render(
+      <MemoryRouter initialEntries={[`/invoices/${d.id}`]}>
+        <Routes>
+          <Route path="/invoices/:id" element={<DocumentView />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+  }
+
+  it('voiding a draft does not talk about the GST/HST summary', async () => {
+    show({ ...doc, sendPreview: null });
+    fireEvent.click(await screen.findByRole('button', { name: 'Void' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.textContent).not.toMatch(/GST\/HST summary/);
+  });
+
+  it('a void invoice offers no client link', async () => {
+    show({ ...doc, status: 'void', displayStatus: 'Void' });
+    await screen.findByRole('heading', { name: /INV-0007/ });
+    expect(screen.queryByRole('button', { name: /Copy client link/ })).toBeNull();
+  });
+
+  it('when the clipboard is blocked, the link shows in a field to copy, not as an error', async () => {
+    show({ ...doc, status: 'sent', displayStatus: 'Pending' });
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('no')) }, configurable: true });
+    fireEvent.click(await screen.findByRole('button', { name: /Copy client link/ }));
+    const box = (await screen.findByLabelText('Client link')) as HTMLInputElement;
+    expect(box.value).toMatch(/\/d\/tok123$/);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
