@@ -125,7 +125,7 @@ export function Setup() {
               <Field label="GST/HST number" hint="Like 123456789RT0001. It goes on your invoices." error={errors.gstNumber}>
                 <input className="sp-input" value={gstNumber} maxLength={20} onChange={(e) => setGstNumber(e.target.value)} />
               </Field>
-              <Field label="Registered from" hint="The first day of your GST/HST registration." error={errors.gstRegisteredFrom}>
+              <Field label="Registered from" hint="The date on your CRA registration letter. Not sure? Use the day you first charged GST/HST." error={errors.gstRegisteredFrom}>
                 <input className="sp-input" type="date" value={registeredFrom} onChange={(e) => setRegisteredFrom(e.target.value)} />
               </Field>
             </>
