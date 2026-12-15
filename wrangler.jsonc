@@ -14,7 +14,7 @@
     {
       "binding": "DB",
       "database_name": "chalkbook",
-      "database_id": "TO_BE_SET_AT_DEPLOY",
+      "database_id": "d4b28bf1-6d60-4c18-a6c0-728966e09f87",
       "migrations_dir": "migrations"
     }
   ],
@@ -23,7 +23,7 @@
   ],
   "send_email": [{ "name": "EMAIL" }],
   // OAuth grants and tokens for the MCP server (@cloudflare/workers-oauth-provider).
-  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "TO_BE_SET_AT_DEPLOY" }],
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "be11bc57107e4efbbccce2fabaa3235b" }],
   // Monthly backup email (13:00 UTC on the 1st; the 2nd and 3rd only finish companies a cut-short run
   // missed, since a company already backed up this month is skipped) and the daily erase of receipts
   // removed over 30 days ago.
@@ -38,7 +38,7 @@
         {
           "binding": "DB",
           "database_name": "chalkbook",
-          "database_id": "TO_BE_SET_AT_DEPLOY",
+          "database_id": "d4b28bf1-6d60-4c18-a6c0-728966e09f87",
           "migrations_dir": "migrations",
           "remote": true
         }
