@@ -19,6 +19,7 @@ import { isGstOnly } from '../provinces';
 import { formatCents, parseDollars } from '../money';
 import { centsToInput, formatDecimal, type Doc, type Payment } from '../types';
 import { DocumentEditor, SavedTotals } from './DocumentEditor';
+import { ProblemNotice, SendDialog, sendTotals, taxChangedText } from './SendDialog';
 
 const kindWord = (d: Doc) => (d.kind === 'invoice' ? 'Invoice' : 'Quote');
 
@@ -45,6 +46,7 @@ export function DocumentView() {
   const canPay = isInvoice && (d.status === 'sent' || d.status === 'partial');
   const canVoid = isInvoice && (d.status === 'draft' || d.status === 'sent') && d.paidCents === 0;
   const payments = d.payments ?? [];
+  const held = (d.heldDeposits ?? []).reduce((n, x) => n + x.amountCents, 0);
 
   async function copyLink() {
     try {
@@ -104,7 +106,7 @@ export function DocumentView() {
           )}
           {d.status === 'draft' && (
             <button type="button" className="sp-button" onClick={() => setOpen('send')}>
-              Mark as sent
+              Send to client
             </button>
           )}
           {!isInvoice && editable && (
@@ -115,7 +117,7 @@ export function DocumentView() {
           {canPay && (
             <button type="button" className="sp-button" onClick={() => setOpen('pay')}>
               <Icon name="banknote" />
-              Mark paid
+              Record payment
             </button>
           )}
           {d.status !== 'draft' && (
@@ -143,6 +145,19 @@ export function DocumentView() {
             <button type="button" className="sp-button sp-secondary sp-sm" onClick={() => restore(removed)}>
               Restore it
             </button>
+          </Notice>
+        )}
+        {taxChangedText(d) && <Notice tone="info">{taxChangedText(d)}</Notice>}
+        {d.status === 'draft' && d.sendPreview?.problem && <ProblemNotice problem={d.sendPreview.problem} />}
+        {held > 0 && (
+          <Notice tone="info">
+            {d.status === 'draft' ? (
+              `Deposit held: ${formatCents(held)} — you can apply it when you send`
+            ) : (
+              <>
+                Deposit held: {formatCents(held)}. <Link to="/invoices?tab=deposits">Apply it on the Deposits page</Link>.
+              </>
+            )}
           </Notice>
         )}
         {unconfirmed(d) && (
@@ -197,7 +212,7 @@ export function DocumentView() {
 
         <aside className="sp-stack">
           {isGstOnly(d.taxProvince) && <Notice tone="warning">{GST_ONLY_NOTICE}</Notice>}
-          <SavedTotals d={d} />
+          <SavedTotals d={d.status === 'draft' ? sendTotals(d) : d} />
           {isInvoice && d.status !== 'draft' && d.status !== 'void' && (
             <dl className="sp-panel totals">
               <div>
@@ -247,23 +262,7 @@ export function DocumentView() {
       </div>
 
       <DocumentEditor open={open === 'edit'} kind={d.kind} doc={d} onClose={() => setOpen(null)} onSaved={() => res.retry()} />
-      <Confirm
-        open={open === 'send'}
-        title={`Mark ${d.number} as sent?`}
-        action="Mark as sent"
-        onClose={() => setOpen(null)}
-        onConfirm={async () => {
-          await api(`/api/documents/${d.id}/send`, { method: 'POST', body: {} });
-          toast('Marked as sent. Copy the client link or download the PDF to share it.');
-          res.retry();
-        }}
-        problem={(e) => (e instanceof ApiError && e.error === 'must_register_gst' && typeof e.body?.message === 'string' ? e.body.message : errorMessage(e))}
-      >
-        {isInvoice
-          ? 'A sent invoice is locked: it can no longer be changed, only voided. '
-          : 'You can still change a sent quote until it is turned into an invoice. '}
-        {APP_NAME} does not email it for you; share the client link or the PDF.
-      </Confirm>
+      <SendDialog open={open === 'send'} d={d} onClose={() => setOpen(null)} onSent={() => res.retry()} />
       <Confirm
         open={open === 'void'}
         title={`Void ${d.number}?`}
@@ -301,7 +300,7 @@ export function DocumentView() {
   );
 }
 
-// "Mark paid": records a payment, the balance by default. Part payments are fine.
+// "Record payment": records a payment, the balance by default. Part payments are fine.
 function PaymentDialog({ open, d, onClose, onPaid }: { open: boolean; d: Doc; onClose: () => void; onPaid: () => void }) {
   return (
     <Dialog open={open} title={`Record a payment on ${d.number}`} onClose={onClose}>

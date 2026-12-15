@@ -45,6 +45,7 @@ beforeEach(() => {
     if (path === '/api/contacts') return json(200, clients);
     if (path === '/api/jobs') return json(200, jobs);
     if (path === '/api/documents' && method === 'POST') return json(201, doc);
+    if (path === '/api/documents/d1/send') return sendReply();
     if (path === '/api/documents/d1' || path === '/api/documents/d2') return json(200, docFor(path));
     return json(200, []);
   }));
@@ -55,9 +56,30 @@ afterEach(() => {
 });
 
 let sentDoc = doc;
-const docFor = (path: string) => (path.endsWith('d2') ? sentDoc : doc);
+let draftDoc: Record<string, unknown> = doc;
+let sendReply = () => json(200, { ...doc, status: 'sent', displayStatus: 'Pending' });
+const docFor = (path: string) => (path.endsWith('d2') ? sentDoc : draftDoc);
 
 describe('DocumentEditor', () => {
+  it('Cancel asks before throwing away typed changes, and not when nothing changed', async () => {
+    const closed = vi.fn();
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(
+      <MemoryRouter>
+        <DocumentEditor open kind="invoice" onClose={closed} />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Maple Homes' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(ask).not.toHaveBeenCalled();
+    expect(closed).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Paint' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(closed).toHaveBeenCalledTimes(1);
+    ask.mockRestore();
+  });
+
   it('shows the server’s tax and total after save, not its own preview', async () => {
     render(
       <MemoryRouter>
@@ -130,7 +152,7 @@ describe('DocumentView', () => {
       </MemoryRouter>,
     );
 
-  it('a sent invoice has no editable fields and offers Void, Mark paid, Copy client link and Download PDF', async () => {
+  it('a sent invoice has no editable fields and offers Void, Record payment, Copy client link and Download PDF', async () => {
     sentDoc = { ...doc, id: 'd2', status: 'sent', displayStatus: 'Pending' };
     renderView('d2');
     await waitFor(() => expect(screen.getByRole('heading', { name: /INV-0007/ })).toBeTruthy());
@@ -139,7 +161,7 @@ describe('DocumentView', () => {
     expect(screen.queryAllByRole('spinbutton')).toHaveLength(0);
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Void' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Mark paid' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Record payment' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Copy client link' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Download PDF' }).getAttribute('href')).toBe('/api/documents/d2/pdf');
     expect(screen.getAllByText('$113.01').length).toBeGreaterThan(0);
@@ -167,5 +189,57 @@ describe('DocumentView', () => {
     expect(posted).toHaveLength(0);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Void invoice' }));
     await waitFor(() => expect(posted.some((p) => p.url === '/api/documents/d2/void' && p.method === 'POST')).toBe(true));
+  });
+
+  const draft = (more: Record<string, unknown> = {}) => ({
+    ...doc,
+    sendPreview: { totals: { taxLabel: 'HST', taxBp: 1300, subtotalCents: 10000, taxCents: 1301, totalCents: 11301 }, changed: false, problem: null },
+    heldDeposits: [],
+    ...more,
+  });
+
+  it('a draft saved before tax changed shows the total it will be sent with, and says so', async () => {
+    draftDoc = draft({
+      taxLabel: '', taxBp: 0, taxCents: 0, totalCents: 300000, subtotalCents: 300000,
+      sendPreview: { totals: { taxLabel: 'HST', taxBp: 1300, subtotalCents: 300000, taxCents: 39000, totalCents: 339000 }, changed: true, problem: null },
+    });
+    renderView('d1');
+    await waitFor(() => expect(screen.getByRole('heading', { name: /INV-0007/ })).toBeTruthy());
+    expect(screen.getByText('Tax changed since this draft was saved — new total $3,390.00')).toBeTruthy();
+    expect(screen.getAllByText('$3,390.00').length).toBeGreaterThan(0);
+    expect(screen.queryByText('$3,000.00 ')).toBeNull();
+  });
+
+  it('a draft names a held deposit; Send to client shows the final total, applies the deposit and gives the link and PDF', async () => {
+    draftDoc = draft({ heldDeposits: [{ id: 'dep1', clientId: 'c1', jobId: null, amountCents: 5000, receivedDate: '2026-12-01', method: 'etransfer', appliedDocumentId: null, enteredBy: 'user', confirmedAt: 'x' }] });
+    renderView('d1');
+    await waitFor(() => expect(screen.getByText('Deposit held: $50.00 — you can apply it when you send')).toBeTruthy());
+    expect(screen.queryByRole('button', { name: 'Mark as sent' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Send to client' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('$113.01')).toBeTruthy();
+    expect(within(dialog).getByText(/does not email/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /\$50\.00 deposit/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send to client' }));
+    await waitFor(() => expect(within(dialog).getByText(/Copy the link or download the PDF and send it to your client/)).toBeTruthy());
+    expect(posted.find((p) => p.url === '/api/documents/d1/send')!.body).toEqual({ depositIds: ['dep1'] });
+    expect(within(dialog).getByRole('button', { name: 'Copy link' })).toBeTruthy();
+    expect(within(dialog).getByRole('link', { name: 'Download PDF' }).getAttribute('href')).toBe('/api/documents/d1/pdf');
+  });
+
+  it('when sending would be refused, the dialog says why with a link to Settings and cannot send', async () => {
+    draftDoc = draft({
+      sendPreview: {
+        totals: { taxLabel: 'HST', taxBp: 1300, subtotalCents: 10000, taxCents: 1301, totalCents: 11301 }, changed: false,
+        problem: { error: 'gst_number_required', message: 'Add your GST/HST number in Settings before you send invoices.' },
+      },
+    });
+    renderView('d1');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send to client' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Send to client' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Add your GST/HST number in Settings before you send invoices.')).toBeTruthy();
+    expect(within(dialog).getByRole('link', { name: 'Open Settings' }).getAttribute('href')).toBe('/settings#gst');
+    expect((within(dialog).getByRole('button', { name: 'Send to client' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

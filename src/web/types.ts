@@ -43,6 +43,24 @@ export interface Doc {
   confirmedAt: string | null;
   lines?: Line[];
   payments?: Payment[];
+  /** Drafts: what sending would do now (the server's figures; see services/documents.ts). */
+  sendPreview?: SendPreview;
+  /** Open invoices: the client's deposits not yet applied to any invoice. */
+  heldDeposits?: Deposit[];
+}
+
+export interface Totals {
+  taxLabel: string;
+  taxBp: number;
+  subtotalCents: number;
+  taxCents: number;
+  totalCents: number;
+}
+
+export interface SendPreview {
+  totals: Totals | null;
+  changed: boolean;
+  problem: { error: string; message: string | null } | null;
 }
 
 export interface Contact {
@@ -65,6 +83,10 @@ export interface Job {
   clientId: string | null;
   province: string;
   status: 'quoted' | 'active' | 'done';
+  /** All before tax (services/income.ts). */
+  incomeCents?: number;
+  taxCollectedCents?: number;
+  costsCents?: number;
   profitCents: number;
   address?: string | null;
 }

@@ -17,9 +17,22 @@ const TABS: [Tab, string][] = [
   ['quotes', 'Quotes'],
   ['deposits', 'Deposits'],
 ];
-const STATUSES: Record<'invoices' | 'quotes', string[]> = {
-  invoices: ['Draft', 'Pending', 'Overdue', 'Paid', 'Void'],
-  quotes: ['Draft', 'Sent', 'Accepted', 'Declined'],
+// One "Show" list instead of status chips. Each choice is the display statuses it shows.
+const SHOW: Record<'invoices' | 'quotes', [string, string, string[] | null][]> = {
+  invoices: [
+    ['all', 'All', null],
+    ['unpaid', 'Unpaid', ['Pending', 'Overdue']],
+    ['overdue', 'Overdue', ['Overdue']],
+    ['paid', 'Paid', ['Paid']],
+    ['drafts', 'Drafts', ['Draft']],
+  ],
+  quotes: [
+    ['all', 'All', null],
+    ['drafts', 'Drafts', ['Draft']],
+    ['sent', 'Sent', ['Sent']],
+    ['accepted', 'Accepted', ['Accepted']],
+    ['declined', 'Declined', ['Declined']],
+  ],
 };
 type SortKey = 'client' | 'due' | 'amount';
 type Sort = { key: SortKey; dir: 'asc' | 'desc' } | null;
@@ -65,7 +78,7 @@ export function Tabs<T extends string>({ tabs, value, onChange, label }: { tabs:
   );
 }
 
-// The invoice register: tabs, search, independent status chips and server-side sorting.
+// The invoice register: tabs, search, one Show list and server-side sorting.
 export function Invoices({ compose }: { compose?: boolean }) {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
@@ -96,7 +109,7 @@ export function Invoices({ compose }: { compose?: boolean }) {
           </button>
         </div>
       </div>
-      <Tabs tabs={TABS} value={tab} label="Show" onChange={(t) => setParams(t === 'invoices' ? {} : { tab: t }, { replace: true })} />
+      <Tabs tabs={TABS} value={tab} label="Invoices, quotes or deposits" onChange={(t) => setParams(t === 'invoices' ? {} : { tab: t }, { replace: true })} />
       <div id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`} className="panel">
         {tab === 'deposits' ? <Deposits /> : <Register key={tab} tab={tab} onNew={() => setEditor(tab === 'quotes' ? 'quote' : 'invoice')} />}
       </div>
@@ -120,7 +133,7 @@ function SortHead({ k, label, num, sort, onSort }: { k: SortKey; label: string; 
 function Register({ tab, onNew }: { tab: 'invoices' | 'quotes'; onNew: () => void }) {
   const [text, setText] = useState('');
   const q = useDebounced(text.trim());
-  const [chips, setChips] = useState<Set<string>>(new Set());
+  const [show, setShow] = useState('all');
   const [sort, setSort] = useState<Sort>(null);
   const kind = tab === 'quotes' ? 'quote' : 'invoice';
   const word = tab === 'quotes' ? 'quote' : 'invoice';
@@ -136,21 +149,14 @@ function Register({ tab, onNew }: { tab: 'invoices' | 'quotes'; onNew: () => voi
   }, [kind, q, sort]);
   const docs = useLoad<Doc[]>(path);
 
-  // Status comes from the server (displayStatus); chips only choose which rows to show.
-  const rows = (docs.data ?? []).filter((d) => chips.size === 0 || chips.has(d.displayStatus));
-  const filtered = q !== '' || chips.size > 0;
-
-  const toggle = (s: string) =>
-    setChips((c) => {
-      const next = new Set(c);
-      if (next.has(s)) next.delete(s);
-      else next.add(s);
-      return next;
-    });
+  // Status comes from the server (displayStatus); Show only chooses which rows to show.
+  const statuses = SHOW[tab].find(([v]) => v === show)?.[2] ?? null;
+  const rows = (docs.data ?? []).filter((d) => !statuses || statuses.includes(d.displayStatus));
+  const filtered = q !== '' || show !== 'all';
   const sortBy = (key: SortKey) => setSort((s) => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }));
   const clear = () => {
     setText('');
-    setChips(new Set());
+    setShow('all');
   };
 
   return (
@@ -163,12 +169,15 @@ function Register({ tab, onNew }: { tab: 'invoices' | 'quotes'; onNew: () => voi
             <input id={`search-${tab}`} type="search" placeholder="Client, number or notes" maxLength={200} value={text} onChange={(e) => setText(e.target.value)} />
           </span>
         </div>
-        <div role="group" aria-label="Status" className="sp-row chips">
-          {STATUSES[tab].map((s) => (
-            <button key={s} type="button" className="sp-chip" aria-pressed={chips.has(s)} onClick={() => toggle(s)}>
-              {s}
-            </button>
-          ))}
+        <div className="sp-field">
+          <label htmlFor={`show-${tab}`}>Show</label>
+          <select id={`show-${tab}`} className="sp-input" value={show} onChange={(e) => setShow(e.target.value)}>
+            {SHOW[tab].map(([v, label]) => (
+              <option key={v} value={v}>
+                {label}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 
@@ -191,7 +200,7 @@ function Register({ tab, onNew }: { tab: 'invoices' | 'quotes'; onNew: () => voi
                 <tr>
                   <th scope="col">{tab === 'quotes' ? 'Quote' : 'Invoice'}</th>
                   <SortHead k="client" label="Client" sort={sort} onSort={sortBy} />
-                  <SortHead k="due" label={tab === 'quotes' ? 'Valid until' : 'Due'} sort={sort} onSort={sortBy} />
+                  {tab === 'invoices' && <SortHead k="due" label="Due" sort={sort} onSort={sortBy} />}
                   <th scope="col">Status</th>
                   <SortHead k="amount" label="Amount" num sort={sort} onSort={sortBy} />
                 </tr>
@@ -213,7 +222,7 @@ function Register({ tab, onNew }: { tab: 'invoices' | 'quotes'; onNew: () => voi
                         </>
                       )}
                     </td>
-                    <td>{d.dueDate ? shortDate(d.dueDate) + ', ' + d.dueDate.slice(0, 4) : '—'}</td>
+                    {tab === 'invoices' && <td>{d.dueDate ? shortDate(d.dueDate) + ', ' + d.dueDate.slice(0, 4) : '—'}</td>}
                     <td>
                       <StatusBadge status={d.displayStatus} />
                     </td>

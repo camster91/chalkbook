@@ -11,7 +11,7 @@ export interface Company {
   hstFiling: 'annual' | 'quarterly' | 'monthly';
   usesQuickMethod: boolean;
   allSalesTaxable: boolean;
-  yearEndMonth: number;
+  yearEndMonth: number | null;
   booksStart: string | null;
   timeZone: string;
   addressLine1: string | null;
@@ -22,6 +22,8 @@ export interface Company {
   email: string | null;
   paymentNote: string | null;
   hasLogo?: boolean;
+  /** False until Settings has an address and a year end (Setup asks only the essentials). */
+  detailsConfirmed?: boolean;
 }
 
 // Provided by the app shell once the company has loaded. Null outside the shell (tests).

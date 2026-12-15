@@ -14,6 +14,7 @@ import { CATEGORY_LABELS } from '../labels';
 import { formatCents, parseDollars } from '../money';
 import { shrinkImage } from '../shrinkImage';
 import { centsToInput, type Contact, type Expense, type Job } from '../types';
+import { UnsavedGuard, useGuardedClose } from '../unsaved';
 
 export const FLAG_TEXT = {
   needs_gst_number: 'Add the seller’s GST/HST number to claim this tax back.',
@@ -76,9 +77,14 @@ export function ExpenseForm({
   onSaved: (e: Expense) => void;
   onRemoved?: (e: Expense) => void;
 }) {
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    if (!open) setDirty(false);
+  }, [open]);
+  const close = useGuardedClose(dirty, onClose);
   return (
-    <Dialog open={open} title={expense ? 'Expense' : 'Snap receipt'} onClose={onClose} full>
-      {open && <Form expense={expense} onClose={onClose} onSaved={onSaved} onRemoved={onRemoved} />}
+    <Dialog open={open} title={expense ? 'Expense' : 'Snap receipt'} onClose={close} full>
+      {open && <Form expense={expense} onClose={onClose} onCancel={close} onDirty={setDirty} onSaved={onSaved} onRemoved={onRemoved} />}
     </Dialog>
   );
 }
@@ -86,11 +92,15 @@ export function ExpenseForm({
 function Form({
   expense,
   onClose,
+  onCancel,
+  onDirty,
   onSaved,
   onRemoved,
 }: {
   expense?: Expense;
   onClose: () => void;
+  onCancel: () => void;
+  onDirty: (dirty: boolean) => void;
   onSaved: (e: Expense) => void;
   onRemoved?: (e: Expense) => void;
 }) {
@@ -113,8 +123,31 @@ function Form({
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState(false);
-  // Phones open the camera; elsewhere the file picker.
-  const [phone] = useState(() => typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
+  const [addedSubs, setAddedSubs] = useState<Contact[]>([]);
+  const [newSub, setNewSub] = useState<string | null>(null);
+  const allSubs = [...(subs.data ?? []), ...addedSubs];
+  // Unsaved changes: anything typed or picked since the form opened.
+  const snapshot = JSON.stringify([date, total, tax, seller, sellerGst, category, jobId, paidTo, personal, photo !== null]);
+  const [initial] = useState(snapshot);
+  const dirty = snapshot !== initial;
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+
+  async function addSub() {
+    const name = (newSub ?? '').trim();
+    if (!name) {
+      setErrors((e) => ({ ...e, newSub: 'Enter the subcontractor’s name.' }));
+      return;
+    }
+    try {
+      const c = await api<Contact>('/api/contacts', { method: 'POST', body: { name, type: 'sub' } });
+      setAddedSubs((a) => [...a, c]);
+      setPaidTo(c.id);
+      setNewSub(null);
+      setErrors((e) => ({ ...e, newSub: '' }));
+    } catch (err) {
+      setErrors((e) => ({ ...e, newSub: errorMessage(err) }));
+    }
+  }
 
   useEffect(() => () => {
     if (photo) URL.revokeObjectURL(photo.url);
@@ -159,7 +192,7 @@ function Form({
       sellerName: seller.trim() || null,
       sellerGstNumber: gst || null,
       jobId: jobId || null,
-      paidToContactId: category === 'subcontractors' && paidTo ? paidTo : null,
+      paidToContactId: paidTo || null,
       paidPersonally: personal,
     };
     setBusy(true);
@@ -188,12 +221,14 @@ function Form({
       }
     }
     setBusy(false);
+    onDirty(false);
     onSaved(saved);
     onClose();
   }
 
   return (
     <form className="sp-stack editor" noValidate onSubmit={submit}>
+      <UnsavedGuard when={dirty && !busy} />
       {current && (current.flags.length > 0 || current.confirmedAt === null) && (
         <div className="notices" style={{ marginBottom: 0 }}>
           {current.confirmedAt === null && (
@@ -209,8 +244,8 @@ function Form({
         </div>
       )}
       <div className="receipt-pick">
-        <Field label={photo || current?.hasReceipt ? 'Replace receipt photo' : 'Receipt photo'} hint={phone ? 'Opens your camera.' : 'Optional. Any photo or scan.'} error={errors.photo}>
-          <input className="sp-input" type="file" accept="image/*" {...(phone ? { capture: 'environment' } : {})} onChange={(e) => pick(e.target.files?.[0])} />
+        <Field label={photo || current?.hasReceipt ? 'Replace receipt photo' : 'Receipt photo'} hint="Optional. Take a photo or choose one you already have." error={errors.photo}>
+          <input className="sp-input" type="file" accept="image/*" onChange={(e) => pick(e.target.files?.[0])} />
         </Field>
         {photo && <img src={photo.url} alt="The receipt you chose" />}
         {current?.hasReceipt && !photo && (
@@ -250,18 +285,20 @@ function Form({
             ))}
           </select>
         </Field>
-        {category === 'subcontractors' && (subs.data?.length ?? 0) > 0 && (
-          <Field label="Paid to (optional)" hint="Counts toward this subcontractor’s yearly total." error={errors.paidTo}>
-            <select className="sp-input" value={paidTo} onChange={(e) => setPaidTo(e.target.value)}>
-              <option value="">Not listed</option>
-              {subs.data!.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-        )}
+        <Field
+          label="Paid to (subcontractor)"
+          hint={category === 'subcontractors' && !paidTo ? undefined : 'Only for payments to a subcontractor. Counts toward their yearly T5018 total.'}
+          error={errors.paidTo}
+        >
+          <select className="sp-input" value={paidTo} onChange={(e) => setPaidTo(e.target.value)}>
+            <option value="">Not a subcontractor</option>
+            {allSubs.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </Field>
         {(jobs.data?.length ?? 0) > 0 && (
           <Field label="Job (optional)" error={errors.jobId}>
             <select className="sp-input" value={jobId} onChange={(e) => setJobId(e.target.value)}>
@@ -275,6 +312,39 @@ function Form({
           </Field>
         )}
       </div>
+      {category === 'subcontractors' && !paidTo && (
+        <Notice tone="warning">Choose who you paid, so it counts toward their T5018 slip. Not listed? Add them below.</Notice>
+      )}
+      {newSub === null ? (
+        <button type="button" className="sp-button sp-ghost sp-sm add-client" onClick={() => setNewSub('')}>
+          <Icon name="plus" />
+          Add a subcontractor
+        </button>
+      ) : (
+        <div className="sp-panel sp-row" role="group" aria-label="New subcontractor" style={{ alignItems: 'flex-end' }}>
+          <Field label="Subcontractor name" error={errors.newSub}>
+            <input
+              className="sp-input"
+              value={newSub}
+              maxLength={200}
+              autoFocus
+              onChange={(e) => setNewSub(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void addSub();
+                }
+              }}
+            />
+          </Field>
+          <button type="button" className="sp-button sp-ghost sp-sm" onClick={() => setNewSub(null)}>
+            Cancel
+          </button>
+          <button type="button" className="sp-button sp-secondary sp-sm" onClick={addSub}>
+            Add
+          </button>
+        </div>
+      )}
       <label className="sp-choice">
         <input type="checkbox" checked={personal} onChange={(e) => setPersonal(e.target.checked)} />I paid with my own money
       </label>
@@ -293,7 +363,7 @@ function Form({
             Remove
           </button>
         )}
-        <button type="button" className="sp-button sp-secondary sp-push" onClick={onClose}>
+        <button type="button" className="sp-button sp-secondary sp-push" onClick={onCancel}>
           Cancel
         </button>
         <button type="submit" className="sp-button" aria-busy={busy} disabled={busy}>

@@ -11,16 +11,23 @@ const expense = {
   hasReceipt: false, flags: ['needs_gst_number', 'possible_duplicate'], enteredBy: 'ai', confirmedAt: null,
 };
 const calls: { url: string; method: string }[] = [];
+const posted: Record<string, unknown>[] = [];
 
 beforeEach(() => {
   calls.length = 0;
+  posted.length = 0;
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
     calls.push({ url, method });
     const path = url.split('?')[0];
     if (path === '/api/expenses' && method === 'GET') return json(200, [expense]);
-    if (path === '/api/expenses' && method === 'POST') return json(201, { ...expense, id: 'e2', flags: [], confirmedAt: 'x' });
+    if (path === '/api/expenses' && method === 'POST') {
+      posted.push(JSON.parse(String(init!.body)));
+      return json(201, { ...expense, id: 'e2', flags: [], confirmedAt: 'x' });
+    }
     if (path === '/api/expenses/e2/receipt') return json(413, { error: 'storage_full' });
+    if (path === '/api/contacts' && method === 'POST') return json(201, { id: 's9', name: 'Mike Drywall', type: 'sub', email: null, phone: null, province: null });
+    if (path === '/api/contacts') return json(200, []);
     return json(200, []);
   }));
   vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 3000, height: 4000, close() {} })));
@@ -68,5 +75,23 @@ describe('Expenses', () => {
     expect(calls.map((c) => `${c.method} ${c.url.split('?')[0]}`)).toEqual(
       expect.arrayContaining(['POST /api/expenses', 'PUT /api/expenses/e2/receipt']),
     );
+  });
+
+  it('always offers Paid to, with Add a subcontractor right there; the Subcontractors category asks for it', async () => {
+    renderIt();
+    fireEvent.click(await screen.findByRole('button', { name: /Snap receipt/ }));
+    const paidTo = () => screen.getByLabelText('Paid to (subcontractor)') as unknown as HTMLSelectElement;
+    expect(paidTo()).toBeTruthy();
+    fireEvent.change(screen.getAllByLabelText('Category').at(-1)!, { target: { value: 'subcontractors' } });
+    expect(screen.getByText(/Choose who you paid/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Add a subcontractor' }));
+    fireEvent.change(screen.getByLabelText('Subcontractor name'), { target: { value: 'Mike Drywall' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(paidTo().value).toBe('s9'));
+    expect(screen.queryByText(/Choose who you paid/)).toBeNull();
+    fireEvent.change(screen.getByLabelText('Total paid (CAD)'), { target: { value: '800' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save expense' }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({ category: 'subcontractors', paidToContactId: 's9', totalCents: 80000 });
   });
 });

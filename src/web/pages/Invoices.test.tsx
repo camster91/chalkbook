@@ -41,16 +41,19 @@ const clientsInTable = () =>
   within(screen.getByRole('table')).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[1].textContent);
 
 describe('Invoices', () => {
-  it('filters by the Overdue chip, and the chip turns off again', async () => {
+  it('one Show list replaces the status chips: Unpaid, Overdue, Paid, then All again', async () => {
     render(<MemoryRouter initialEntries={['/invoices']}><Invoices /></MemoryRouter>);
     await waitFor(() => expect(clientsInTable()).toHaveLength(4));
-    const overdue = screen.getByRole('button', { name: 'Overdue' });
-    fireEvent.click(overdue);
-    expect(overdue.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByRole('button', { name: 'Overdue' })).toBeNull();
+    const show = screen.getByLabelText('Show');
+    fireEvent.change(show, { target: { value: 'overdue' } });
     expect(clientsInTable().sort()).toEqual(['Aspen Law', 'Birch Dental']);
     expect(screen.getByRole('status').textContent).toMatch(/2 invoices/);
-    for (const r of within(screen.getByRole('table')).getAllByRole('row').slice(1)) expect(within(r).getByText('Overdue')).toBeTruthy();
-    fireEvent.click(overdue);
+    fireEvent.change(show, { target: { value: 'unpaid' } });
+    expect(clientsInTable().sort()).toEqual(['Aspen Law', 'Birch Dental', 'Cedar Cafe']);
+    fireEvent.change(show, { target: { value: 'paid' } });
+    expect(clientsInTable()).toEqual(['Dogwood Inn']);
+    fireEvent.change(show, { target: { value: 'all' } });
     expect(clientsInTable()).toHaveLength(4);
   });
 

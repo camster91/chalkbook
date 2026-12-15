@@ -59,5 +59,8 @@ export function errorMessage(e: unknown): string {
   if (!(e instanceof ApiError)) return 'Something went wrong. Try again.';
   if (e.status === 0) return `Could not reach ${APP_NAME}. Check your connection and try again.`;
   if (e.status === 429) return 'Too many changes in a short time. Wait a few minutes and try again.';
+  // The server's own plain sentence, when it has one (GST/HST rules, deposits).
+  if (typeof e.body?.message === 'string' && e.body.message) return e.body.message;
+  if (e.status === 404) return 'We could not find this. It may have been deleted.';
   return 'Something went wrong. Try again.';
 }

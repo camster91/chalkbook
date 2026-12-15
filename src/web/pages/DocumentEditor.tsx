@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { GST_ONLY_NOTICE } from '../../shared/notices';
 import { api, ApiError, errorMessage } from '../api';
@@ -10,7 +10,8 @@ import { Notice } from '../components/Notice';
 import { useLoad } from '../hooks';
 import { formatCents, parseDollars } from '../money';
 import { isGstOnly, PROVINCE_NAMES } from '../provinces';
-import { centsToInput, formatDecimal, parseDecimal, type Contact, type Doc, type Job } from '../types';
+import { centsToInput, formatDecimal, parseDecimal, type Contact, type Doc, type Job, type Totals } from '../types';
+import { UnsavedGuard, useGuardedClose } from '../unsaved';
 
 type Kind = Doc['kind'];
 interface LineDraft {
@@ -24,7 +25,7 @@ type Errors = Record<string, string>;
 const blankLine = (key: number): LineDraft => ({ key, description: '', qty: '1', price: '' });
 
 /** "HST 13%", "GST 5%", or no tax. Display only: the rate comes from the server. */
-export const taxLine = (d: Pick<Doc, 'taxLabel' | 'taxBp'>) =>
+export const taxLine = (d: Pick<Totals, 'taxLabel' | 'taxBp'>) =>
   d.taxBp > 0 ? `${d.taxLabel} ${formatDecimal(d.taxBp, 2)}%` : 'No GST/HST';
 
 /** Plain words for a refused save. */
@@ -68,14 +69,31 @@ export function DocumentEditor({
 }) {
   const word = kind === 'invoice' ? 'invoice' : 'quote';
   const title = doc ? `Edit ${doc.number}` : `New ${word}`;
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    if (!open) setDirty(false);
+  }, [open]);
+  const close = useGuardedClose(dirty, onClose);
   return (
-    <Dialog open={open} title={title} onClose={onClose} full>
-      {open && <EditorForm kind={kind} doc={doc} onClose={onClose} onSaved={onSaved} />}
+    <Dialog open={open} title={title} onClose={close} full>
+      {open && <EditorForm kind={kind} doc={doc} onClose={close} onSaved={onSaved} onDirty={setDirty} />}
     </Dialog>
   );
 }
 
-function EditorForm({ kind, doc, onClose, onSaved }: { kind: Kind; doc?: Doc; onClose: () => void; onSaved?: (d: Doc) => void }) {
+function EditorForm({
+  kind,
+  doc,
+  onClose,
+  onSaved,
+  onDirty,
+}: {
+  kind: Kind;
+  doc?: Doc;
+  onClose: () => void;
+  onSaved?: (d: Doc) => void;
+  onDirty: (dirty: boolean) => void;
+}) {
   const company = useCompany();
   const clients = useLoad<Contact[]>('/api/contacts?type=client');
   const jobs = useLoad<Job[]>('/api/jobs');
@@ -97,6 +115,11 @@ function EditorForm({ kind, doc, onClose, onSaved }: { kind: Kind; doc?: Doc; on
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<Doc | null>(null);
   const form = useRef<HTMLFormElement>(null);
+  // Unsaved changes: anything different from how the form opened, until it is saved.
+  const snapshot = JSON.stringify([clientId, jobId, issueDate, dueDate, notes, lines.map(({ description, qty, price }) => [description, qty, price])]);
+  const [initial] = useState(snapshot);
+  const dirty = !saved && snapshot !== initial;
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
 
   const allClients = [...(clients.data ?? []), ...added].sort((a, b) => a.name.localeCompare(b.name, 'en-CA'));
   const clientJobs = (jobs.data ?? []).filter((j) => j.clientId === clientId);
@@ -188,6 +211,7 @@ function EditorForm({ kind, doc, onClose, onSaved }: { kind: Kind; doc?: Doc; on
 
   return (
     <form ref={form} className="sp-stack editor" noValidate onSubmit={submit}>
+      <UnsavedGuard when={dirty} />
       {clients.error && <Notice tone="negative">{clients.error}</Notice>}
       <div className="sp-grid">
         <Field label="Client" error={errors.clientId}>
@@ -308,7 +332,7 @@ function EditorForm({ kind, doc, onClose, onSaved }: { kind: Kind; doc?: Doc; on
 }
 
 /** Subtotal, tax and total exactly as the server returned them. */
-export function SavedTotals({ d }: { d: Doc }) {
+export function SavedTotals({ d }: { d: Totals }) {
   return (
     <dl className="sp-panel totals">
       <div>
