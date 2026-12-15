@@ -1,7 +1,9 @@
 import { Hono } from 'hono';
 import type { AppEnv } from '../auth/session';
-import { companyJson, createCompany, loadCompany, updateCompany } from '../company';
+import { companyJson, createCompany, loadCompany, updateCompany, type CompanyRow } from '../company';
 import { removeLogo, saveLogo } from '../logo';
+import { firstTaxedInvoiceDate } from '../tax/summary';
+import { companyDb } from '../tenant';
 
 // Behind requireUser; works for a user who has no company yet.
 export const companyRoutes = new Hono<AppEnv>();
@@ -18,7 +20,7 @@ companyRoutes.get('/company', async (c) => {
   const id = c.var.user.companyId;
   const row = id ? await loadCompany(c.env.DB, id) : null;
   if (!row) return c.json({ error: 'no_company' }, 404);
-  return c.json(companyJson(row));
+  return c.json(await withFirstTaxed(c.env.DB, row));
 });
 
 companyRoutes.patch('/company', async (c) => {
@@ -28,8 +30,13 @@ companyRoutes.patch('/company', async (c) => {
   const body = await c.req.json().catch(() => null);
   const res = await updateCompany(c.env.DB, c.var.user, before, body);
   if ('status' in res) return c.json({ error: res.error, field: res.field }, res.status);
-  return c.json(companyJson(res));
+  return c.json(await withFirstTaxed(c.env.DB, res));
 });
+
+// Settings warns before a registration change would leave invoices sent with tax outside it.
+async function withFirstTaxed(db: D1Database, row: CompanyRow) {
+  return { ...companyJson(row), firstTaxedInvoiceDate: await firstTaxedInvoiceDate(companyDb(db, row.id)) };
+}
 
 // The logo lives in R2 at logos/{companyId}. Only the owning company can read it for now.
 companyRoutes.put('/company/logo', async (c) => {

@@ -227,8 +227,8 @@ describe('HST filing periods', () => {
   it('uses the company time zone for today: Vancouver at 01:00 UTC is still the day before', async () => {
     const { companyId } = await signUp();
     await setCompany(companyId, `hst_filing = 'monthly', books_start = '2026-10-01', time_zone = 'America/Vancouver'`);
-    const { company } = await svc(companyId);
-    const p = listHstPeriods(company, new Date('2026-12-01T01:00:00Z'));
+    const { cdb, company } = await svc(companyId);
+    const p = await listHstPeriods(cdb, company, new Date('2026-12-01T01:00:00Z'));
     expect(p[0]).toEqual({ from: '2026-11-01', to: '2026-11-30', dueDate: '2026-12-31' });
     expect(p).toHaveLength(2);
   });
@@ -374,5 +374,54 @@ describe('entries to confirm', () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.fail.status).toBe(403);
     expect((await api('/api/confirm', post({ items: [] }))).status).toBe(401);
+  });
+});
+
+describe('tax already charged stays counted when the registration changes', () => {
+  const patchCompany = (cookie: string, body: Json) => api('/api/company', post(body, cookie, 'PATCH'));
+
+  it('a later registration date keeps the stored tax in the summary, the periods and the set-aside', async () => {
+    const { cookie, companyId } = await signUp({ gstRegisteredFrom: '2026-01-01' });
+    await setCompany(companyId, `hst_filing = 'monthly', books_start = '2026-01-01'`);
+    const client = await newClient(cookie);
+    await sentInvoice(cookie, client.id, { issueDate: '2026-01-10' }); // 10000 + 1300
+    expect((await patchCompany(cookie, { gstRegisteredFrom: '2026-02-01' })).status).toBe(200);
+    expect(await j(await hst(cookie, '2026-01-01', '2026-03-31'))).toMatchObject({ salesCents: 10000, taxCollectedCents: 1300, netCents: 1300 });
+    const periods = (await (await api('/api/reports/hst/periods', get(cookie))).json()) as Json[];
+    expect(periods.at(-1)).toEqual({ from: '2026-01-01', to: '2026-01-31', dueDate: '2026-02-28' });
+  });
+
+  it('turning registration off keeps the stored tax; nothing is claimed back', async () => {
+    const { cookie, companyId } = await signUp({ gstRegisteredFrom: '2026-01-01' });
+    await setCompany(companyId, `hst_filing = 'monthly', books_start = '2026-01-01'`);
+    const client = await newClient(cookie);
+    await sentInvoice(cookie, client.id, { issueDate: '2026-01-10' });
+    await expense(cookie, { expenseDate: '2026-01-12' });
+    expect((await patchCompany(cookie, { gstRegistered: false })).status).toBe(200);
+    expect(await j(await hst(cookie, '2026-01-01', '2026-01-31'))).toMatchObject({
+      salesCents: 10000, taxCollectedCents: 1300, itcCents: 0, netCents: 1300, supported: true,
+    });
+    const periods = (await (await api('/api/reports/hst/periods', get(cookie))).json()) as Json[];
+    expect(periods.at(-1)).toEqual({ from: '2026-01-01', to: '2026-01-31', dueDate: '2026-02-28' });
+  });
+
+  it('the set-aside counts tax on this period\'s invoices after registration is turned off', async () => {
+    const { cookie, companyId } = await signUp();
+    await setCompany(companyId, `hst_filing = 'annual', books_start = '2026-01-01'`);
+    const client = await newClient(cookie);
+    await sentInvoice(cookie, client.id, { issueDate: '2026-02-01' });
+    expect((await patchCompany(cookie, { gstRegistered: false })).status).toBe(200);
+    const o = await j(await api('/api/overview', get(cookie)));
+    expect(o.hstSetAsideCents).toBe(1300);
+  });
+
+  it('GET /api/company gives the first date of a sent invoice with tax, for the Settings warning', async () => {
+    const { cookie } = await signUp();
+    expect(await j(await api('/api/company', get(cookie)))).toMatchObject({ firstTaxedInvoiceDate: null });
+    const client = await newClient(cookie);
+    await newDoc(cookie, client.id, { issueDate: '2026-01-05' }); // a draft does not count
+    await sentInvoice(cookie, client.id, { issueDate: '2026-03-10' });
+    await sentInvoice(cookie, client.id, { issueDate: '2026-02-10' });
+    expect(await j(await api('/api/company', get(cookie)))).toMatchObject({ firstTaxedInvoiceDate: '2026-02-10' });
   });
 });

@@ -110,6 +110,11 @@ function CompanyForm({ company }: { company: Company }) {
   const snapshot = JSON.stringify([v, registered, hstFiling, quick, allTaxable, yearEndMonth]);
   const [initial, setInitial] = useState(snapshot);
   const dirty = snapshot !== initial;
+  // A change to the registration that leaves invoices already sent with tax outside it. That tax
+  // still counts in the GST/HST summary (the client paid it), so the owner is warned, not stopped.
+  const first = company.firstTaxedInvoiceDate ?? null;
+  const regChanged = registered !== company.gstRegistered || v.gstRegisteredFrom !== (company.gstRegisteredFrom ?? '');
+  const leavesTaxOut = first !== null && regChanged && (!registered || (v.gstRegisteredFrom !== '' && v.gstRegisteredFrom > first));
   const focusFirstError = () => requestAnimationFrame(() => form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
 
   async function submit(e: FormEvent) {
@@ -261,6 +266,12 @@ function CompanyForm({ company }: { company: Company }) {
                 <input type="checkbox" checked={quick} onChange={(e) => setQuick(e.target.checked)} />I use the Quick Method
               </label>
             </>
+          )}
+          {leavesTaxOut && (
+            <Notice tone="warning">
+              You have sent invoices with GST/HST from {first}. That tax still counts in your GST/HST summary, because your clients
+              paid it. Check the date before you save.
+            </Notice>
           )}
           <label className="sp-choice">
             <input type="checkbox" checked={allTaxable} onChange={(e) => setAllTaxable(e.target.checked)} />

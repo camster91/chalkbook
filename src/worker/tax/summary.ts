@@ -2,9 +2,11 @@
 // - Sales and tax collected: invoices sent, partial or paid whose issue date is in the period and
 //   on or after the registration date (owed by invoice date, paid or not). Tax collected is the tax stored on each invoice, never
 //   worked out again from rates. Drafts, voids and quotes never count.
+// - An invoice sent with tax always counts, whatever the registration says now: if the owner later
+//   moves the registration date or turns registration off, the tax the client paid stays in.
 // - Tax claimed back: itcCents() on each non-removed expense dated in the period, only where tax
 //   applied on its date (see eligibility.ts).
-// - Not registered: zeros, supported. Quick Method or sales with no GST/HST: zeros, not supported.
+// - Not registered: only invoices sent with tax count (see above); nothing is claimed back. Quick Method or sales with no GST/HST: zeros, not supported.
 // - unconfirmedCount: how many of the counted invoices and expenses an AI added and no person
 //   has confirmed yet. It is reported in every case.
 import type { CompanyRow } from '../company';
@@ -47,19 +49,22 @@ export async function hstSummary(cdb: CompanyDb, company: CompanyRow, from: stri
   );
   const unconfirmedCount = counts?.n ?? 0;
   const zeros = { salesCents: 0, taxCollectedCents: 0, itcCents: 0, netCents: 0, unconfirmedCount, beforeBooksStart };
-  if (company.gst_registered !== 1) return { ...zeros, supported: true, reason: null };
-  const reason = unsupportedReason(company);
+  const registered = company.gst_registered === 1;
+  const reason = registered ? unsupportedReason(company) : null;
   if (reason) return { ...zeros, supported: false, reason };
 
-  // Sales count only from the registration date: invoices before it carry no tax and belong to no
-  // return. A period that straddles the date starts there (later than `to` gives no rows).
+  // Sales count from the registration date: invoices before it carry no tax and belong to no
+  // return. A period that straddles the date starts there. An invoice that does carry tax counts
+  // wherever it falls (?4 is a date no invoice reaches when not registered).
   const reg = company.gst_registered_from;
-  const salesFrom = reg !== null && reg > from ? reg : from;
+  const salesFrom = !registered ? '9999-12-31' : reg !== null && reg > from ? reg : from;
   const sales = await cdb.first<{ sales: number; tax: number }>(
-    `SELECT COALESCE(SUM(subtotal_cents), 0) AS sales, COALESCE(SUM(tax_cents), 0) AS tax FROM documents
+    `SELECT COALESCE(SUM(CASE WHEN issue_date >= ?4 THEN subtotal_cents WHEN tax_cents > 0 THEN subtotal_cents ELSE 0 END), 0) AS sales,
+            COALESCE(SUM(tax_cents), 0) AS tax FROM documents
      WHERE company_id = ?1 AND ${COUNTED_INVOICE} AND issue_date >= ?2 AND issue_date <= ?3`,
-    salesFrom,
+    from,
     to,
+    salesFrom,
   );
   const expenses = await cdb.all<{ expense_date: string; category: string; tax_paid_cents: number }>(
     `SELECT expense_date, category, tax_paid_cents FROM expenses
@@ -84,4 +89,12 @@ export async function hstSummary(cdb: CompanyDb, company: CompanyRow, from: stri
     reason: null,
     beforeBooksStart,
   };
+}
+
+/** The issue date of the earliest counted invoice that carries tax, or null. */
+export async function firstTaxedInvoiceDate(cdb: CompanyDb): Promise<string | null> {
+  const r = await cdb.first<{ d: string | null }>(
+    `SELECT MIN(issue_date) AS d FROM documents WHERE company_id = ?1 AND ${COUNTED_INVOICE} AND tax_cents > 0`,
+  );
+  return r?.d ?? null;
 }

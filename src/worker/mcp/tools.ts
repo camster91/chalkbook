@@ -612,7 +612,7 @@ const DEFS: ToolDef[] = [
     write: false,
     money: false,
     input: {},
-    run: async (c) => ok(listHstPeriods(c.company)),
+    run: async (c) => ok(await listHstPeriods(c.cdb, c.company)),
   },
   {
     name: 'get_sub_totals',

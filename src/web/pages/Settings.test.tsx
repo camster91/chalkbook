@@ -175,4 +175,19 @@ describe('Settings', () => {
     save();
     await waitFor(() => expect(patchBody()).toMatchObject({ yearEndMonth: 3 }));
   });
+
+  it('warns, without blocking, when a registration change leaves invoices sent with tax outside it', async () => {
+    shown = { ...shown, firstTaxedInvoiceDate: '2026-01-10' };
+    renderIt();
+    const from = screen.getByLabelText(/Registered from/) as HTMLInputElement;
+    expect(screen.queryByText(/sent invoices with GST\/HST/)).toBeNull();
+    fireEvent.change(from, { target: { value: '2026-01-10' } });
+    expect(screen.queryByText(/sent invoices with GST\/HST/)).toBeNull();
+    fireEvent.change(from, { target: { value: '2026-02-01' } });
+    expect(screen.getByText(/sent invoices with GST\/HST/)).toBeTruthy();
+    fireEvent.change(from, { target: { value: '2025-01-01' } });
+    fireEvent.click(screen.getByRole('switch', { name: 'Registered for GST/HST' }));
+    expect(screen.getByText(/sent invoices with GST\/HST/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save business details' }) as HTMLButtonElement).disabled).toBe(false);
+  });
 });

@@ -24,6 +24,8 @@ export interface Company {
   hasLogo?: boolean;
   /** False until Settings has an address and a year end (Setup asks only the essentials). */
   detailsConfirmed?: boolean;
+  /** Issue date of the first sent invoice that carries tax; Settings warns before leaving it outside the registration. */
+  firstTaxedInvoiceDate?: string | null;
 }
 
 // Provided by the app shell once the company has loaded. Null outside the shell (tests).

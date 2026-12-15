@@ -3,7 +3,7 @@ import { bad, isFail, type Fail } from '../company-fields';
 import type { CompanyRow } from '../company';
 import { APP_NAME } from '../../shared/brand';
 import { hstPeriods, type HstPeriod } from '../tax/periods';
-import { hstSummary, type HstSummary, type UnsupportedReason } from '../tax/summary';
+import { firstTaxedInvoiceDate, hstSummary, type HstSummary, type UnsupportedReason } from '../tax/summary';
 import { subTotals, type SubTotal } from '../tax/t5018';
 import type { CompanyDb } from '../tenant';
 import { listUnconfirmed } from './confirm';
@@ -53,14 +53,14 @@ export async function hstReport(cdb: CompanyDb, company: CompanyRow, query: Quer
 }
 
 // GET /api/reports/hst/periods: newest first, "today" in the company time zone.
-export function listHstPeriods(company: CompanyRow, now: Date = new Date()): HstPeriod[] {
-  return hstPeriods(company, companyToday(company, now));
+export async function listHstPeriods(cdb: CompanyDb, company: CompanyRow, now: Date = new Date()): Promise<HstPeriod[]> {
+  return hstPeriods(company, companyToday(company, now), await firstTaxedInvoiceDate(cdb));
 }
 
-// Tax to set aside: the net for the current filing period, never below zero. Zero when not
-// registered or the method is not supported (hstSummary returns zeros then).
+// Tax to set aside: the net for the current filing period, never below zero. Zero when there is
+// no period or the method is not supported (hstSummary returns zeros then).
 export async function hstSetAsideCents(cdb: CompanyDb, company: CompanyRow, now: Date = new Date()): Promise<number> {
-  const current = listHstPeriods(company, now)[0];
+  const current = (await listHstPeriods(cdb, company, now))[0];
   if (!current) return 0;
   const s = await hstSummary(cdb, company, current.from, current.to);
   return Math.max(0, s.netCents);

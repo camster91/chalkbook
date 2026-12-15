@@ -2,7 +2,9 @@
 // up with the fiscal year end (year_end_month, default December). A return is due on the last
 // day of the month after the period (monthly, quarterly) or of the third month after (annual).
 // Periods run from the later of books_start and the registration date through today; the first
-// one may start before books_start (reports flag that with beforeBooksStart).
+// one may start before books_start (reports flag that with beforeBooksStart). They also start
+// early enough to hold the first invoice sent with tax (`firstTaxed`), and a company that is not
+// registered any more still has periods from that invoice on: that tax is still owed.
 
 export interface PeriodCompany {
   gst_registered: number;
@@ -33,11 +35,14 @@ function lastDay(m: number): string {
   return `${pad(y, 4)}-${pad(mm)}-${pad(days)}`;
 }
 
-export function hstPeriods(company: PeriodCompany, today: string): HstPeriod[] {
-  if (company.gst_registered !== 1) return [];
-  const dates = [company.books_start, company.gst_registered_from].filter((d): d is string => !!d);
-  const start = dates.length > 0 ? dates.reduce((a, b) => (a > b ? a : b)) : company.created_at.slice(0, 10);
-  if (start > today) return [];
+export function hstPeriods(company: PeriodCompany, today: string, firstTaxed: string | null = null): HstPeriod[] {
+  let start: string | null = null;
+  if (company.gst_registered === 1) {
+    const dates = [company.books_start, company.gst_registered_from].filter((d): d is string => !!d);
+    start = dates.length > 0 ? dates.reduce((a, b) => (a > b ? a : b)) : company.created_at.slice(0, 10);
+  }
+  if (firstTaxed !== null && (start === null || firstTaxed < start)) start = firstTaxed;
+  if (start === null || start > today) return [];
 
   const len = LENGTH[company.hst_filing];
   const yearEnd = (company.year_end_month ?? 12) - 1; // 0-based month index within the year
