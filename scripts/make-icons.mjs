@@ -12,7 +12,7 @@ mkdirSync(icons, { recursive: true });
 const sized = (s, px) => s.replace(/width="\d+" height="\d+"/, `width="${px}" height="${px}"`);
 // Full-bleed square (no rounded corners), strokes scaled around the centre.
 const fullBleed = (scale) => {
-  const m = svg.match(/^(<svg[^>]*>)<rect[^>]*\/>(.*)<\/svg>$/s);
+  const m = svg.replace(/>\s+</g, "><").trim().match(/^(<svg[^>]*>)<rect[^>]*\/>(.*)<\/svg>$/s);
   const g = `<g transform="translate(24 24) scale(${scale}) translate(-24 -24)">${m[2]}</g>`;
   return `${m[1]}<rect width="48" height="48" fill="#008364"/>${g}</svg>`;
 };

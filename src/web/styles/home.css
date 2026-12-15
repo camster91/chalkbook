@@ -7,12 +7,11 @@
   --h-white:#ffffff;
 }
 *,*:before,*:after{box-sizing:border-box}
-html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
 body{margin:0;font-family:"Chalkbook DM",system-ui,sans-serif;color:var(--h-ink-950);background:var(--h-ink-50);-webkit-text-size-adjust:100%}
 a{color:var(--h-pine-700)}a:hover{color:var(--h-pine-900)}
 :where(h1,h2,h3,p,ul){margin:0}
 img{display:block;max-width:100%}
-.h-wrap{max-width:1200px;margin:0 auto;padding-left:24px;padding-right:24px}
 
 /* Nav */
 .h-header{border-bottom:1px solid var(--h-ink-200);background:var(--h-ink-50)}
