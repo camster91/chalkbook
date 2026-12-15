@@ -213,8 +213,9 @@ export async function updateCompany(
       `UPDATE companies SET name = ?2, province = ?3, gst_number = ?4, gst_registered = ?5, hst_filing = ?6,
          uses_quick_method = ?7, all_sales_taxable = ?8, year_end_month = ?9, gst_registered_from = ?10,
          time_zone = ?11, books_start = ?12, address_line1 = ?13, address_line2 = ?14, city = ?15,
-         postal_code = ?16, phone = ?17, email = ?18, payment_note = ?19, next_invoice_number = ?20,
-         next_quote_number = ?21
+         postal_code = ?16, phone = ?17, email = ?18, payment_note = ?19,
+         next_invoice_number = CASE WHEN ?22 = 1 THEN MAX(?20, COALESCE(next_invoice_number, 1)) ELSE next_invoice_number END,
+         next_quote_number = CASE WHEN ?23 = 1 THEN MAX(?21, COALESCE(next_quote_number, 1)) ELSE next_quote_number END
        WHERE id = ?1`,
     )
     .bind(
@@ -239,6 +240,10 @@ export async function updateCompany(
       pick(f.paymentNote, before.payment_note),
       nextInvoice,
       nextQuote,
+      // The counters change only when asked, and never go below what numbering has taken since
+      // `before` was read (a document made in between keeps its number).
+      f.nextInvoiceNumber !== undefined ? 1 : 0,
+      f.nextQuoteNumber !== undefined ? 1 : 0,
     )
     .run();
   const after = (await loadCompany(db, before.id))!;

@@ -1,7 +1,7 @@
 // Backend review minors (2026-12-15 review of phase-1-tracker).
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { loadCompany } from '../src/worker/company';
+import { loadCompany, updateCompany } from '../src/worker/company';
 import { deleteContact } from '../src/worker/services/contacts';
 import { attachReceipt, updateExpense } from '../src/worker/services/expenses';
 import { deleteJob } from '../src/worker/services/jobs';
@@ -129,5 +129,17 @@ describe('M8: a client with invoices or deposits cannot become a subcontractor',
     expect((await api(`/api/contacts/${b.id}`, post({ type: 'sub' }, cookie, 'PATCH'))).status).toBe(409);
     const c = await newClient(cookie, { name: 'Cy' });
     expect((await api(`/api/contacts/${c.id}`, post({ type: 'sub' }, cookie, 'PATCH'))).status).toBe(200);
+  });
+});
+
+describe('M5: saving company settings never moves the invoice or quote counter back', () => {
+  it('an invoice numbered between the read and the write keeps its place', async () => {
+    const { cookie, companyId, userId } = await signUp();
+    const before = (await loadCompany(env.DB, companyId))!;
+    const client = await newClient(cookie);
+    await newDoc(cookie, client.id); // takes INV number 1, the counter moves to 2
+    await newDoc(cookie, client.id, { kind: 'quote' });
+    const res = await updateCompany(env.DB, { id: userId }, before, { name: 'New Name' });
+    expect(res).toMatchObject({ name: 'New Name', next_invoice_number: 2, next_quote_number: 2 });
   });
 });
