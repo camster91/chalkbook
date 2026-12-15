@@ -6,6 +6,7 @@
 // Then it walks the working screens: a client and a quote from the editor, convert, send, the
 // client link, a payment, an expense with a receipt photo, and a trip; then a job, the GST/HST
 // summary, the bookkeeper pack download, OK on an AI entry, the connect page and Admin.
+// Before signing in it opens Privacy and Terms and checks the install manifest.
 // Env: CHROME_PATH (default /usr/bin/google-chrome), E2E_PORT (default 8787),
 //   SCREENS_DIR (optional: save screenshots at 1440 and 375 px, light and dark, there).
 import { execFileSync, spawn } from 'node:child_process';
@@ -286,6 +287,19 @@ try {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
+
+  // Signed out: Privacy and Terms open, the manifest is linked and served with its icons.
+  await page.goto(`${BASE}/privacy`);
+  await page.getByRole('heading', { name: 'Privacy', level: 1 }).waitFor();
+  await page.getByText('to be reviewed by a lawyer').first().waitFor();
+  await page.goto(`${BASE}/terms`);
+  await page.getByRole('heading', { name: 'Terms of use', level: 1 }).waitFor();
+  const manifestHref = await page.locator('link[rel="manifest"]').getAttribute('href');
+  if (manifestHref !== '/manifest.webmanifest') fail(`manifest link is ${manifestHref}`);
+  const manifest = await (await fetch(BASE + manifestHref)).json();
+  if (manifest.display !== 'standalone' || !manifest.icons?.length) fail('manifest is missing display or icons');
+  for (const i of manifest.icons) if ((await status(i.src)) !== 200) fail(`icon ${i.src} not served`);
+  step('Privacy and Terms open signed out; manifest linked with its icons');
 
   const email = `smoke-${Date.now()}@example.com`;
   await page.goto(`${BASE}/`);
