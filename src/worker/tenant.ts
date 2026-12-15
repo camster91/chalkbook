@@ -64,6 +64,29 @@ function sanitize(sql: string): string {
 }
 
 const FILTER = /(?<![\w])company_id\s*=\s*\?1(?!\d)/gi;
+// A filter that is a condition of its own: right after WHERE, AND or ON (an alias may come first).
+const PLACED_FILTER = /\b(?:WHERE|AND|ON)\s+(?:\w+\.)?company_id\s*=\s*\?1(?!\d)/gi;
+const FROM_END = /^(WHERE|JOIN|ON|GROUP|ORDER|LIMIT|UNION|HAVING|WINDOW|LEFT|INNER|CROSS|EXCEPT|INTERSECT|RETURNING)\b/i;
+
+// True when a FROM list has a top-level comma (a comma join: FROM a, b), which reads a second
+// table with no FROM or JOIN of its own for the filter count to see.
+function hasCommaJoin(s: string): boolean {
+  const from = /\bFROM\b/gi;
+  for (let m = from.exec(s); m; m = from.exec(s)) {
+    let depth = 0;
+    for (let i = m.index + 4; i < s.length; i++) {
+      const c = s[i];
+      if (c === '(') depth++;
+      else if (c === ')') {
+        if (--depth < 0) break;
+      } else if (depth === 0) {
+        if (c === ',') return true;
+        if (/\s/.test(s[i - 1] ?? ' ') && FROM_END.test(s.slice(i))) break;
+      }
+    }
+  }
+  return false;
+}
 const PARAM1 = /\?1(?!\d)/;
 
 // Split on commas that are not inside parentheses.
@@ -98,7 +121,8 @@ function assertInsert(s: string): void {
 // Guarantees, for every statement run through companyDb:
 // - SELECT/UPDATE/DELETE: has `company_id = ?1` (comments/strings ignored), no OR, no
 //   assignment to company_id in SET, one such filter per FROM/JOIN/UPDATE table reference,
-//   and a single statement.
+//   every filter right after WHERE, AND or ON (so never negated or buried in an expression),
+//   no comma joins, and a single statement.
 // - INSERT: single-row VALUES, ?1 bound to exactly the company_id column, no OR REPLACE,
 //   REPLACE INTO or ON CONFLICT.
 // Does NOT guarantee: that each filter sits on the right table (aliases, subqueries that
@@ -109,8 +133,10 @@ function assertScoped(sql: string): void {
   if (/;\s*\S/.test(s) || /^\s*REPLACE\b/i.test(s)) throw new Error('unscoped query');
   if (/^\s*INSERT\b/i.test(s)) return assertInsert(s);
   const filters = (s.match(FILTER) ?? []).length;
+  const placed = (s.match(PLACED_FILTER) ?? []).length;
   const refs = (s.match(/\b(FROM|JOIN|UPDATE)\b/gi) ?? []).length;
-  if (filters === 0 || filters < refs) throw new Error('unscoped query');
+  if (filters === 0 || filters < refs || placed !== filters) throw new Error('unscoped query');
+  if (hasCommaJoin(s)) throw new Error('unscoped query');
   if (/\bOR\b/i.test(s)) throw new Error('unscoped query');
   const set = /\bSET\b([\s\S]*?)(?:\bWHERE\b|$)/i.exec(s);
   if (set && /\bcompany_id\b/i.test(set[1])) throw new Error('unscoped query');

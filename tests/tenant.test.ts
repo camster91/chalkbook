@@ -51,6 +51,15 @@ describe('companyDb', () => {
       'UPDATE contacts SET `company_id` = ?2 WHERE company_id = ?1',
       `UPDATE contacts SET [company_id] = ?2 WHERE company_id = ?1`,
       `SELECT "name" FROM contacts WHERE company_id = ?1`,
+      // A comma join counts one FROM but reads two tables.
+      `SELECT * FROM contacts a, jobs b WHERE a.company_id = ?1`,
+      `SELECT * FROM contacts, jobs WHERE contacts.company_id = ?1`,
+      // A negated filter selects every other company.
+      `SELECT * FROM contacts WHERE NOT company_id = ?1`,
+      `SELECT * FROM contacts WHERE NOT (company_id = ?1)`,
+      // The filter must be a condition of its own, after WHERE, AND or ON.
+      `SELECT * FROM contacts WHERE id = ?2 IS (company_id = ?1)`,
+      `SELECT CASE WHEN company_id = ?1 THEN name END FROM contacts`,
     ];
     for (const sql of bad) {
       await expect(a.run(sql, 'p2', 'p3'), sql).rejects.toThrow('unscoped query');
