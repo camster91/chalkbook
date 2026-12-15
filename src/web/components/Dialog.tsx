@@ -24,7 +24,7 @@ export function useDialogClose(fallback: () => void): () => void {
 }
 
 // A modal sp-dialog on the native <dialog>. Escape (the dialog's cancel event), the Close
-// button and a click on the backdrop all call onClose; focus goes back to whatever had it
+// button and a click on the backdrop (outside the box) all call onClose; focus goes back to whatever had it
 // before the dialog opened. Mark the control that should take focus with data-autofocus.
 export function Dialog({
   open,
@@ -50,6 +50,16 @@ export function Dialog({
   }, [open]);
   const close = useGuardedClose(dirty, onClose);
   const ctx = useMemo(() => ({ report: setDirty, close }), [close]);
+  // A click on the <dialog> element itself can land on the backdrop or on the box's own padding
+  // and the gaps between its parts. Only a press and a release both outside the box count as a
+  // backdrop click, so a tap on blank space or a drag out of a field never closes it.
+  const pressedOutside = useRef(false);
+  const outside = (e: { target: EventTarget; clientX: number; clientY: number }) => {
+    const el = ref.current;
+    if (!el || e.target !== el) return false;
+    const r = el.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
 
   useEffect(() => {
     const el = ref.current;
@@ -81,11 +91,14 @@ export function Dialog({
         e.stopPropagation();
         close();
       }}
+      onMouseDown={(e) => {
+        pressedOutside.current = outside(e);
+      }}
       onClick={(e) => {
-        if (e.target === ref.current) {
-          e.stopPropagation();
-          close();
-        }
+        const wasOutside = pressedOutside.current;
+        pressedOutside.current = false;
+        if (e.target === ref.current) e.stopPropagation();
+        if (wasOutside && outside(e)) close();
       }}
     >
       <UnsavedGuard when={dirty} />

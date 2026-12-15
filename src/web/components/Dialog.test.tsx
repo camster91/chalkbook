@@ -39,11 +39,42 @@ describe('Dialog', () => {
     const outerClose = vi.fn();
     render(<Nested outerClose={outerClose} />);
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
-    fireEvent.click(screen.getByText('Sure?').closest('dialog')!);
+    backdropClick(screen.getByText('Sure?').closest('dialog')!);
     expect(screen.queryByText('Sure?')).toBeNull();
     expect(outerClose).not.toHaveBeenCalled();
   });
+
+  it('a click inside the box (its padding included) never closes it; only a click outside it does', () => {
+    const onClose = vi.fn();
+    render(
+      <Dialog open title="Help" onClose={onClose}>
+        <p>Text</p>
+      </Dialog>,
+    );
+    const box = screen.getByText('Text').closest('dialog')!;
+    placeBox(box);
+    // On the dialog element itself but inside its box: its padding, or a gap between parts.
+    fireEvent.mouseDown(box, { clientX: 105, clientY: 395 });
+    fireEvent.click(box, { clientX: 105, clientY: 395 });
+    expect(onClose).not.toHaveBeenCalled();
+    // A drag that starts inside and ends outside (selecting text) is not a backdrop click either.
+    fireEvent.mouseDown(box, { clientX: 200, clientY: 200 });
+    fireEvent.click(box, { clientX: 20, clientY: 20 });
+    expect(onClose).not.toHaveBeenCalled();
+    backdropClick(box);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });
+
+// jsdom lays nothing out: give the dialog a box from (100, 100) to (500, 400).
+function placeBox(el: Element) {
+  el.getBoundingClientRect = () => ({ left: 100, top: 100, right: 500, bottom: 400, width: 400, height: 300, x: 100, y: 100, toJSON() {} });
+}
+function backdropClick(el: Element) {
+  placeBox(el);
+  fireEvent.mouseDown(el, { clientX: 20, clientY: 20 });
+  fireEvent.click(el, { clientX: 20, clientY: 20 });
+}
 
 function Typed({ onClose }: { onClose: () => void }) {
   const [v, setV] = useState('');
