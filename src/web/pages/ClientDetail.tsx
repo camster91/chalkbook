@@ -88,9 +88,9 @@ export function ClientDetail() {
 }
 
 function ClientRecords({ id }: { id: string }) {
-  const docs = useLoad<Doc[]>('/api/documents');
+  const docs = useLoad<Doc[]>(`/api/documents?clientId=${encodeURIComponent(id)}`);
   const jobs = useLoad<Job[]>('/api/jobs');
-  const mine = (docs.data ?? []).filter((d) => d.clientId === id);
+  const mine = docs.data ?? [];
   const myJobs = (jobs.data ?? []).filter((j) => j.clientId === id);
   return (
     <>
@@ -166,8 +166,8 @@ export function DocRows({ docs }: { docs: Doc[] }) {
 }
 
 function PaidToSub({ id }: { id: string }) {
-  const expenses = useLoad<Expense[]>('/api/expenses');
-  const paid = (expenses.data ?? []).filter((e) => e.paidToContactId === id);
+  const expenses = useLoad<Expense[]>(`/api/expenses?paidToContactId=${encodeURIComponent(id)}`);
+  const paid = expenses.data ?? [];
   return (
     <section className="card" aria-labelledby="sub-paid">
       <h2 id="sub-paid" className="card-title">

@@ -212,3 +212,38 @@ describe('F-M5 support: a HEAD check before a download', () => {
     }
   });
 });
+
+describe('F-M13 support: list filters so screens load only what they show', () => {
+  it('documents: clientId and limit', async () => {
+    const { cookie } = await signUp();
+    const a = await newClient(cookie);
+    const b = await newClient(cookie, { name: 'Bea' });
+    for (let i = 0; i < 3; i++) await newDoc(cookie, a.id);
+    await newDoc(cookie, b.id);
+    expect(((await j(await api(`/api/documents?clientId=${b.id}`, get(cookie)))) as unknown as unknown[]).length).toBe(1);
+    expect(((await j(await api('/api/documents?limit=2', get(cookie)))) as unknown as unknown[]).length).toBe(2);
+    expect((await api('/api/documents?limit=0', get(cookie))).status).toBe(422);
+    expect((await api('/api/documents?clientId=', get(cookie))).status).toBe(422);
+  });
+
+  it('expenses: paidToContactId', async () => {
+    const { cookie } = await signUp();
+    const sub = await j(await api('/api/contacts', post({ name: 'Mike Drywall', type: 'sub' }, cookie)));
+    await api('/api/expenses', post({ expenseDate: '2026-06-15', category: 'subcontractors', totalCents: 1000, paidToContactId: sub.id }, cookie));
+    await api('/api/expenses', post({ expenseDate: '2026-06-15', category: 'materials', totalCents: 1000 }, cookie));
+    const got = (await j(await api(`/api/expenses?paidToContactId=${sub.id}`, get(cookie)))) as unknown as { paidToContactId: string }[];
+    expect(got.map((e) => e.paidToContactId)).toEqual([sub.id]);
+  });
+
+  it('payments: every payment on one job, with the invoice number', async () => {
+    const { cookie } = await signUp();
+    const client = await newClient(cookie);
+    const job = await newJob(cookie, client.id);
+    const inv = await sentInvoice(cookie, client.id, { jobId: job.id });
+    const other = await sentInvoice(cookie, client.id);
+    await pay(cookie, inv.id, 1000);
+    await pay(cookie, other.id, 1000);
+    const got = (await j(await api(`/api/payments?jobId=${job.id}`, get(cookie)))) as unknown as { documentId: string; documentNumber: string }[];
+    expect(got).toEqual([expect.objectContaining({ documentId: inv.id, documentNumber: inv.number })]);
+  });
+});

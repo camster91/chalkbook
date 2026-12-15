@@ -246,7 +246,7 @@ export async function listDocuments(
     params.push(value);
     where.push(clause(`?${params.length + 1}`));
   };
-  const { kind, jobId, displayStatus, q, sort, dir } = query;
+  const { kind, jobId, clientId, displayStatus, q, sort, dir, limit } = query;
   if (kind !== undefined) {
     if (kind !== 'quote' && kind !== 'invoice') return fail(bad('kind'));
     add((n) => `d.kind = ${n}`, kind);
@@ -254,6 +254,10 @@ export async function listDocuments(
   if (jobId !== undefined) {
     if (jobId === '' || jobId.length > MAX_ID) return fail(bad('jobId'));
     add((n) => `d.job_id = ${n}`, jobId);
+  }
+  if (clientId !== undefined) {
+    if (clientId === '' || clientId.length > MAX_ID) return fail(bad('clientId'));
+    add((n) => `d.client_id = ${n}`, clientId);
   }
   if (displayStatus !== undefined) {
     if (!(DISPLAY_STATUSES as readonly string[]).includes(displayStatus)) return fail(bad('displayStatus'));
@@ -273,7 +277,14 @@ export async function listDocuments(
   const order = sort
     ? `${SORTS[sort](dir ?? 'asc')}, d.kind, LENGTH(d.number), d.number, d.id`
     : `d.issue_date ${dir ?? 'desc'}, d.created_at ${dir ?? 'desc'}, d.id`;
-  const rows = await cdb.all<DocumentRow>(`${SELECT_DOC} WHERE ${where.join(' AND ')} ORDER BY ${order}`, ...params);
+  // Optional limit, 1 to 50 (the Overview shows three). No limit lists them all.
+  let limitSql = '';
+  if (limit !== undefined) {
+    if (!/^\d{1,2}$/.test(limit) || Number(limit) < 1 || Number(limit) > 50) return fail(bad('limit'));
+    params.push(Number(limit));
+    limitSql = ` LIMIT ?${params.length + 1}`;
+  }
+  const rows = await cdb.all<DocumentRow>(`${SELECT_DOC} WHERE ${where.join(' AND ')} ORDER BY ${order}${limitSql}`, ...params);
   return ok(rows.map(documentJson));
 }
 

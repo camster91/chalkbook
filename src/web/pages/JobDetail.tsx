@@ -159,7 +159,7 @@ function JobRecords({ id, status, onDone }: { id: string; status: Job['status'];
       )}
       {quotes.length > 0 && section('Quotes', 'quotes', <DocRows docs={quotes} />)}
       {invoices.length > 0 && section('Invoices', 'invoices', <DocRows docs={invoices} />)}
-      {invoices.length > 0 && section('Payments', 'payments', <JobPayments invoices={invoices} />)}
+      {invoices.length > 0 && section('Payments', 'payments', <JobPayments jobId={id} />)}
       {expenses.data.length > 0 && section('Expenses', 'expenses', <ExpenseRows expenses={expenses.data} />)}
       {trips.data.length > 0 &&
         section(
@@ -187,28 +187,11 @@ function JobRecords({ id, status, onDone }: { id: string; status: Job['status'];
 }
 
 // Payments live on each invoice, so they are read from the invoices that have any.
-function JobPayments({ invoices }: { invoices: Doc[] }) {
-  const ids = invoices.filter((d) => d.paidCents > 0).map((d) => d.id);
-  const key = ids.join(',');
-  const [rows, setRows] = useState<(Payment & { number: string })[] | null>(null);
-  const [error, setError] = useState('');
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    let gone = false;
-    setError('');
-    Promise.all(key ? key.split(',').map((id) => api<Doc>(`/api/documents/${id}`)) : [])
-      .then((docs) => {
-        if (gone) return;
-        const all = docs.flatMap((d) => (d.payments ?? []).map((p) => ({ ...p, number: d.number })));
-        setRows(all.sort((a, b) => b.paidDate.localeCompare(a.paidDate)));
-      })
-      .catch((e) => !gone && setError(errorMessage(e)));
-    return () => {
-      gone = true;
-    };
-  }, [key, tick]);
-
-  if (error) return <Problem text={error} retry={() => setTick((t) => t + 1)} />;
+function JobPayments({ jobId }: { jobId: string }) {
+  // Every payment on this job's invoices in one request, with each invoice's number.
+  const res = useLoad<(Payment & { documentNumber: string })[]>(`/api/payments?jobId=${encodeURIComponent(jobId)}`);
+  const rows = res.data?.map((p) => ({ ...p, number: p.documentNumber })) ?? null;
+  if (res.error) return <Problem text={res.error} retry={res.retry} />;
   if (!rows) return <div className="sp-skeleton" />;
   if (rows.length === 0) return <EmptyState>No payments on this job’s invoices yet.</EmptyState>;
   return (

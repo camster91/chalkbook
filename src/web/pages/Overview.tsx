@@ -195,9 +195,9 @@ export function Overview({ companyName }: { companyName: string }) {
   const overview = useLoad<OverviewData>('/api/overview');
   const connections = useLoad<unknown[]>('/api/connections');
   const cashflow = useLoad<MonthTotals[]>('/api/cashflow?months=12');
-  const overdue = useLoad<Invoice[]>('/api/documents?kind=invoice&displayStatus=Overdue&sort=due&dir=asc');
-  const pending = useLoad<Invoice[]>('/api/documents?kind=invoice&displayStatus=Pending&sort=due&dir=asc');
-  const partPaid = useLoad<Invoice[]>('/api/documents?kind=invoice&displayStatus=Part%20paid&sort=due&dir=asc');
+  const overdue = useLoad<Invoice[]>('/api/documents?kind=invoice&displayStatus=Overdue&sort=due&dir=asc&limit=3');
+  const pending = useLoad<Invoice[]>('/api/documents?kind=invoice&displayStatus=Pending&sort=due&dir=asc&limit=3');
+  const partPaid = useLoad<Invoice[]>('/api/documents?kind=invoice&displayStatus=Part%20paid&sort=due&dir=asc&limit=3');
   const payments = useLoad<Payment[]>('/api/payments?limit=5');
   const expenses = useLoad<Expense[]>('/api/expenses?limit=5');
 

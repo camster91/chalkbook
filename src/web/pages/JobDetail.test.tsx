@@ -47,4 +47,20 @@ describe('Mark the job done', () => {
     await waitFor(() => expect(screen.getByText(/Too many changes in a short time/)).toBeTruthy());
     expect(patches).toBe(1);
   });
+
+  it('loads the job’s payments in one request', async () => {
+    render(
+      <MemoryRouter initialEntries={['/jobs/j1']}>
+        <Routes>
+          <Route path="/jobs/:id" element={<JobDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByRole('button', { name: 'Mark the job done' });
+    await waitFor(() => {
+      const urls = (fetch as unknown as { mock: { calls: [string][] } }).mock.calls.map((c) => c[0]);
+      expect(urls).toContain('/api/payments?jobId=j1');
+      expect(urls).not.toContain('/api/documents/d1');
+    });
+  });
 });

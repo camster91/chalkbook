@@ -104,6 +104,11 @@ export async function listExpenses(
   const dates = dateFilters(query, 'e.expense_date', params);
   if (isFail(dates)) return fail(dates);
   where.push(...dates);
+  if (query.paidToContactId !== undefined) {
+    if (query.paidToContactId === '' || query.paidToContactId.length > 100) return fail(bad('paidToContactId'));
+    params.push(query.paidToContactId);
+    where.push(`e.paid_to_contact_id = ?${params.length + 1}`);
+  }
   if (query.category !== undefined) {
     if (!isExpenseCategory(query.category)) return fail(bad('category'));
     params.push(query.category);

@@ -116,6 +116,7 @@ export async function restorePayment(
 
 // GET /api/payments?limit=1..50 (default 10): the latest non-removed payments, newest paid date
 // first, with the invoice number and client name. The Overview's recent activity uses it.
+// ?jobId=: every payment on that job's invoices instead (a job page), with no limit.
 export interface RecentPayment extends PaymentOut {
   documentNumber: string;
   clientName: string;
@@ -128,6 +129,8 @@ export async function listRecentPayments(
 ): Promise<Result<RecentPayment[]>> {
   const raw = query.limit ?? '10';
   if (!/^\d{1,2}$/.test(raw) || Number(raw) < 1 || Number(raw) > 50) return fail(bad('limit'));
+  const jobId = query.jobId;
+  if (jobId !== undefined && (jobId === '' || jobId.length > 100)) return fail(bad('jobId'));
   const rows = await cdb.all<PaymentRow & { number: string; client_name: string }>(
     `SELECT p.id, p.document_id, p.amount_cents, p.paid_date, p.method, p.entered_by, p.confirmed_at, p.removed_at,
        (SELECT COUNT(*) FROM deposits dp WHERE dp.company_id = ?1 AND dp.applied_payment_id = p.id) AS from_deposit,
@@ -135,9 +138,10 @@ export async function listRecentPayments(
      FROM payments p
      JOIN documents d ON d.id = p.document_id AND d.company_id = ?1
      JOIN contacts c ON c.id = d.client_id AND c.company_id = ?1
-     WHERE p.company_id = ?1 AND p.removed_at IS NULL
-     ORDER BY p.paid_date DESC, p.rowid DESC LIMIT ?2`,
+     WHERE p.company_id = ?1 AND p.removed_at IS NULL AND (CASE WHEN ?3 IS NULL THEN 1 ELSE d.job_id = ?3 END)
+     ORDER BY p.paid_date DESC, p.rowid DESC LIMIT CASE WHEN ?3 IS NULL THEN ?2 ELSE -1 END`,
     Number(raw),
+    jobId ?? null,
   );
   return ok(rows.map((r) => ({ ...paymentJson(r), documentNumber: r.number, clientName: r.client_name })));
 }
