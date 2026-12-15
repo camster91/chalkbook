@@ -131,7 +131,7 @@ This runs the Worker on your computer, but its database, receipt storage and ema
 
 ```sh
 # Monthly backup email
-curl "http://localhost:8787/cdn-cgi/local/scheduled?cron=0+13+1+*+*"
+curl "http://localhost:8787/cdn-cgi/local/scheduled?cron=0+13+1-3+*+*"
 
 # Daily erase of receipt photos removed more than 30 days ago
 curl "http://localhost:8787/cdn-cgi/local/scheduled?cron=0+8+*+*+*"
@@ -166,7 +166,7 @@ npx wrangler d1 time-travel restore chalkbook --timestamp=2026-12-14T12:00:00Z
 
 Set in `wrangler.jsonc`, `triggers.crons`, times in UTC:
 
-- `0 13 1 * *`: monthly backup email to every company, on the 1st at 13:00 UTC.
+- `0 13 1-3 * *`: monthly backup email to every company, on the 1st at 13:00 UTC. It runs again on the 2nd and 3rd, but a company already backed up that month is skipped, so those runs only finish what a cut-short run missed.
 - `0 8 * * *`: daily, erases receipt photos of expenses removed more than 30 days ago.
 
 ## Costs

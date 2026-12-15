@@ -24,11 +24,13 @@
   "send_email": [{ "name": "EMAIL" }],
   // OAuth grants and tokens for the MCP server (@cloudflare/workers-oauth-provider).
   "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "TO_BE_SET_AT_DEPLOY" }],
-  // Monthly backup email (1st of the month, 13:00 UTC) and the daily erase of receipts removed over 30 days ago.
-  "triggers": { "crons": ["0 13 1 * *", "0 8 * * *"] },
+  // Monthly backup email (13:00 UTC on the 1st; the 2nd and 3rd only finish companies a cut-short run
+  // missed, since a company already backed up this month is skipped) and the daily erase of receipts
+  // removed over 30 days ago.
+  "triggers": { "crons": ["0 13 1-3 * *", "0 8 * * *"] },
   "observability": { "enabled": true },
   // Only for running the two crons by hand against the live data (docs/deploy.md, "Run a cron now"):
-  // `npx wrangler dev --env cron-check --test-scheduled`. The Worker runs on your computer while
+  // `npx wrangler dev --env cron-check`. The Worker runs on your computer while
   // DB, RECEIPTS and EMAIL reach the real database, bucket and email sending. Never deployed.
   "env": {
     "cron-check": {

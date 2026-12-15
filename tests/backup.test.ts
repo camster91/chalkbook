@@ -6,6 +6,8 @@ import { BACKUP_BODY, MAX_ATTACH_BYTES, sendMonthlyBackups } from '../src/worker
 import { readUpTo, zipStream } from '../src/worker/export/zip';
 import { purgeRemovedReceipts } from '../src/worker/purge';
 import worker from '../src/worker/index';
+import { CRON_BACKUP, CRON_PURGE } from '../src/worker/crons';
+import wranglerConfig from '../wrangler.jsonc?raw';
 import { setSetting } from '../src/worker/settings';
 import { api, post, resetAuthState, signUp } from './helpers';
 import { del, j, newClient } from './doc-helpers';
@@ -234,9 +236,20 @@ describe('scheduled handler', () => {
     await Promise.all(waits);
     expect(sent).toHaveLength(0);
     expect(log).toHaveBeenCalledWith('receipts purged', 0);
-    await worker.scheduled!({ cron: '0 13 1 * *', scheduledTime: Date.now(), noRetry() {} } as ScheduledController, e, ctx);
+    await worker.scheduled!({ cron: '0 13 1-3 * *', scheduledTime: Date.now(), noRetry() {} } as ScheduledController, e, ctx);
     await Promise.all(waits);
     expect(sent).toHaveLength(1);
+    // Days 2 and 3 run it again: a company already backed up this month is skipped, so a run cut
+    // short on the 1st resumes where it stopped and nobody gets two emails.
+    await worker.scheduled!({ cron: '0 13 1-3 * *', scheduledTime: Date.now(), noRetry() {} } as ScheduledController, e, ctx);
+    await Promise.all(waits);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('the backup runs on the 1st, 2nd and 3rd; wrangler.jsonc has the same schedules', () => {
+    expect(CRON_BACKUP).toBe('0 13 1-3 * *');
+    expect(wranglerConfig).toContain(`"crons": ["${CRON_BACKUP}", "${CRON_PURGE}"]`);
+    expect(wranglerConfig).not.toContain('--test-scheduled');
   });
 });
 

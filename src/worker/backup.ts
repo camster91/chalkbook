@@ -1,4 +1,4 @@
-// Monthly backup (cron "0 13 1 * *"): each company's user gets an email with the full download
+// Monthly backup (cron "0 13 1-3 * *"): each company's user gets an email with the full download
 // attached, or a sign-in link to it when it is over 5 MB. The only cross-company step is listing
 // companies and their user's email; everything else per company goes through companyDb.
 // One company's failure is logged (backup_log ok = 0) and never stops the others. A company that
