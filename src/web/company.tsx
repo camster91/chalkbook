@@ -1,0 +1,40 @@
+import { createContext, useContext } from 'react';
+
+// The signed-in company, as GET /api/company returns it (the fields the screens read).
+export interface Company {
+  id: string;
+  name: string;
+  province: string;
+  gstRegistered: boolean;
+  gstNumber: string | null;
+  gstRegisteredFrom: string | null;
+  hstFiling: 'annual' | 'quarterly' | 'monthly';
+  usesQuickMethod: boolean;
+  allSalesTaxable: boolean;
+  yearEndMonth: number;
+  booksStart: string | null;
+  timeZone: string;
+  addressLine1: string | null;
+  addressLine2: string | null;
+  city: string | null;
+  postalCode: string | null;
+  phone: string | null;
+  email: string | null;
+  paymentNote: string | null;
+}
+
+// Provided by the app shell once the company has loaded. Null outside the shell (tests).
+export const CompanyContext = createContext<Company | null>(null);
+export const useCompany = () => useContext(CompanyContext);
+
+/** Today as YYYY-MM-DD in the company's time zone (the browser's own when unknown). */
+export function todayFor(company: Pick<Company, 'timeZone'> | null, now: Date = new Date()): string {
+  try {
+    if (company?.timeZone) {
+      return new Intl.DateTimeFormat('en-CA', { timeZone: company.timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+    }
+  } catch {
+    // An unknown zone falls back to the browser's date.
+  }
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}

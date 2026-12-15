@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { APP_NAME } from '../../shared/brand';
-import { api, errorMessage } from '../api';
 import { AiBadge, StatusBadge } from '../components/Badge';
 import { BarChart, type MonthTotals } from '../components/BarChart';
 import { EmptyState } from '../components/EmptyState';
@@ -12,6 +11,7 @@ import { Tile } from '../components/Tile';
 import { longDate, shortDate } from '../dates';
 import { CATEGORY_LABELS, METHOD_LABELS } from '../labels';
 import { formatCents } from '../money';
+import { Problem, useLoad } from '../hooks';
 
 // ---- API shapes (see src/worker/services/overview.ts, documents.ts, payments.ts, expenses.ts) ----
 
@@ -89,37 +89,6 @@ function yearAgo(): string {
   const d = new Date();
   d.setFullYear(d.getFullYear() - 1);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-// Loads one thing; keeps its error so a failed card can offer to try again.
-function useLoad<T>(path: string | null) {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState('');
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    if (!path) return;
-    let gone = false;
-    setError('');
-    api<T>(path)
-      .then((d) => !gone && setData(d))
-      .catch((e) => !gone && setError(errorMessage(e)));
-    return () => {
-      gone = true;
-    };
-  }, [path, tick]);
-  const retry = useCallback(() => setTick((t) => t + 1), []);
-  return { data, error, retry };
-}
-
-function Problem({ text, retry }: { text: string; retry: () => void }) {
-  return (
-    <Notice tone="negative">
-      {text}{' '}
-      <button type="button" className="sp-button sp-secondary sp-sm" onClick={retry} style={{ marginTop: 8 }}>
-        Try again
-      </button>
-    </Notice>
-  );
 }
 
 function Trend({ cents, prevCents, range }: { cents: number; prevCents: number; range: string }) {

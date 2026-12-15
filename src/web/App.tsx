@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, Outlet, Route, Routes, useLocation, useNavigate, useOutletContext } from 'react-router';
 import { APP_NAME } from '../shared/brand';
 import { api, ApiError, setNavigator } from './api';
+import { CompanyContext, type Company } from './company';
 import { Dialog } from './components/Dialog';
 import { Icon } from './components/Icon';
 import { Notice } from './components/Notice';
@@ -12,6 +13,8 @@ import { ToastProvider } from './components/Toast';
 import { Topbar } from './components/Topbar';
 import { NotFound } from './pages/NotFound';
 import { Overview } from './pages/Overview';
+import { DocumentView } from './pages/DocumentView';
+import { Invoices } from './pages/Invoices';
 import { Placeholder } from './pages/Placeholder';
 import { SignIn } from './pages/SignIn';
 import { Setup } from './pages/Setup';
@@ -30,7 +33,8 @@ function Shell() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [me, setMe] = useState<Me | null>(null);
-  const [companyName, setCompanyName] = useState('');
+  const [company, setCompany] = useState<Company | null>(null);
+  const companyName = company?.name ?? '';
   const [drawer, setDrawer] = useState(false);
   const [open, setOpen] = useState<Open>(null);
   const [unseen, setUnseen] = useState(false);
@@ -45,9 +49,9 @@ function Shell() {
         navigate('/setup', { replace: true });
         return;
       }
-      const company = await api<{ name: string }>('/api/company');
+      const co = await api<Company>('/api/company');
       if (gone) return;
-      setCompanyName(company.name);
+      setCompany(co);
       setMe(u);
       // The bell dot is a nicety: a failure here never blocks the app.
       api<{ unseen: boolean }>('/api/notifications')
@@ -126,7 +130,7 @@ function Shell() {
   }
 
   return (
-    <>
+    <CompanyContext.Provider value={company}>
       <Sidebar companyName={companyName} open={drawer} onClose={() => setDrawer(false)} onHelp={() => setOpen('help')} />
       <div className="shell-main" inert={drawer || undefined}>
         <Topbar
@@ -168,7 +172,7 @@ function Shell() {
           </button>
         </div>
       </Dialog>
-    </>
+    </CompanyContext.Provider>
   );
 }
 
@@ -194,9 +198,10 @@ export function App() {
         <Route path="/setup" element={<Setup />} />
         <Route element={<Shell />}>
           <Route index element={<OverviewRoute />} />
-          {/* Task 12: these placeholders are replaced by the real pages. */}
-          <Route path="invoices" element={<Placeholder title="Invoices" />} />
-          <Route path="invoices/new" element={<Placeholder title="New invoice" />} />
+          <Route path="invoices" element={<Invoices />} />
+          <Route path="invoices/new" element={<Invoices compose />} />
+          <Route path="invoices/:id" element={<DocumentView />} />
+          {/* Task 12 (second part): these placeholders are replaced by the real pages. */}
           <Route path="expenses" element={<Placeholder title="Expenses" />} />
           <Route path="jobs" element={<Placeholder title="Jobs" />} />
           <Route path="clients" element={<Placeholder title="Clients" />} />

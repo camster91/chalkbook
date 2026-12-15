@@ -10,12 +10,15 @@ export function Dialog({
   onClose,
   children,
   wide,
+  full,
 }: {
   open: boolean;
   title: string;
   onClose: () => void;
   children: ReactNode;
   wide?: boolean;
+  /** A compose dialog: wide on desktop, the whole screen under 760 px. */
+  full?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -40,9 +43,9 @@ export function Dialog({
   return (
     <dialog
       ref={ref}
-      className="sp-dialog"
+      className={`sp-dialog${full ? ' compose' : ''}`}
       aria-labelledby={titleId}
-      style={wide ? { width: 'min(620px,92vw)' } : undefined}
+      style={wide && !full ? { width: 'min(620px,92vw)' } : undefined}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
