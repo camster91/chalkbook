@@ -7,7 +7,7 @@ import { isExpenseCategory, itcCents, receiptFlags, type ExpenseCategory } from 
 import { newId, type CompanyDb } from '../tenant';
 import { checkAmount, checkDate } from './ledger';
 import { dateFilters, jobFilter, jobProblem, optId, optText, subProblem } from './links';
-import { aiClears, conflict, fail, notFound, ok, type Actor, type Result } from './types';
+import { aiClears, conflict, fail, notFound, ok, type Actor, type Result, type WriteHooks } from './types';
 
 const MAX_SELLER = 200;
 const GST_NUMBER = /^\d{9}RT\d{4}$/;
@@ -233,12 +233,17 @@ export async function createExpense(
 
 // ---- update, remove, restore ----
 
+// The write's guard fails (NOT NULL) when the expense was removed after it was read.
+const isRemovedGuard = (e: unknown) =>
+  e instanceof Error && /NOT NULL constraint failed: expenses\.(expense_date|receipt_bytes)\b/.test(e.message);
+
 export async function updateExpense(
   cdb: CompanyDb,
   company: CompanyRow,
   id: string,
   input: unknown,
   actor: Actor,
+  hooks: WriteHooks = {},
 ): Promise<Result<ExpenseOut>> {
   const row = await getRow(cdb, id);
   if (!row) return notFound;
@@ -248,20 +253,28 @@ export async function updateExpense(
   for (const k of FIELDS) if (Object.prototype.hasOwnProperty.call(input, k)) merged[k] = input[k];
   const v = await check(cdb, merged);
   if (isFail(v)) return fail(v);
-  await cdb.batch([
-    {
-      sql: `UPDATE expenses SET job_id = ?3, paid_to_contact_id = ?4, expense_date = ?5, category = ?6,
-          total_cents = ?7, tax_paid_cents = ?8, seller_name = ?9, seller_gst_number = ?10, paid_personally = ?11${aiClears(actor)}
-        WHERE company_id = ?1 AND id = ?2 AND removed_at IS NULL`,
-      params: [
-        id, v.jobId, v.paidToContactId, v.expenseDate, v.category, v.totalCents, v.taxPaidCents, v.sellerName,
-        v.sellerGstNumber, v.paidPersonally ? 1 : 0,
-      ],
-    },
-    auditStatement({
-      ...actor, entity: 'expense', entityId: id, action: 'update', before: storedValues(row), after: auditView(v),
-    }),
-  ]);
+  await hooks.beforeWrite?.();
+  try {
+    await cdb.batch([
+      {
+        // Guard: a removed expense makes the whole batch fail, so no audit row says "update".
+        sql: `UPDATE expenses SET job_id = ?3, paid_to_contact_id = ?4,
+            expense_date = CASE WHEN removed_at IS NULL THEN ?5 ELSE NULL END, category = ?6,
+            total_cents = ?7, tax_paid_cents = ?8, seller_name = ?9, seller_gst_number = ?10, paid_personally = ?11${aiClears(actor)}
+          WHERE company_id = ?1 AND id = ?2`,
+        params: [
+          id, v.jobId, v.paidToContactId, v.expenseDate, v.category, v.totalCents, v.taxPaidCents, v.sellerName,
+          v.sellerGstNumber, v.paidPersonally ? 1 : 0,
+        ],
+      },
+      auditStatement({
+        ...actor, entity: 'expense', entityId: id, action: 'update', before: storedValues(row), after: auditView(v),
+      }),
+    ]);
+  } catch (e) {
+    if (isRemovedGuard(e)) return conflict('removed');
+    throw e;
+  }
   return ok(await view(cdb, company, id));
 }
 
@@ -290,7 +303,7 @@ export async function restoreExpense(cdb: CompanyDb, company: CompanyRow, id: st
 
 // ---- receipts ----
 
-export interface ReceiptOptions {
+export interface ReceiptOptions extends WriteHooks {
   bucket: R2Bucket;
   limitBytes?: number;
 }
@@ -325,11 +338,14 @@ export async function attachReceipt(
   const old = row.receipt_key ? await opts.bucket.get(row.receipt_key) : null;
   const oldBytes = old ? new Uint8Array(await old.arrayBuffer()) : null;
   const oldType = old?.httpMetadata?.contentType;
+  await opts.beforeWrite?.();
   await opts.bucket.put(key, bytes, { httpMetadata: { contentType: type } });
   try {
     await cdb.batch([
       {
-        sql: `UPDATE expenses SET receipt_key = ?3, receipt_bytes = ?4 WHERE company_id = ?1 AND id = ?2 AND removed_at IS NULL`,
+        // Guard: a removed expense fails the batch; the old object is put back below.
+        sql: `UPDATE expenses SET receipt_key = ?3, receipt_bytes = CASE WHEN removed_at IS NULL THEN ?4 ELSE NULL END
+          WHERE company_id = ?1 AND id = ?2`,
         params: [id, key, bytes.length],
       },
       auditStatement({
@@ -340,6 +356,7 @@ export async function attachReceipt(
   } catch (e) {
     if (oldBytes) await opts.bucket.put(key, oldBytes, { httpMetadata: { contentType: oldType } });
     else await opts.bucket.delete(key);
+    if (isRemovedGuard(e)) return conflict('removed');
     throw e;
   }
   return ok(await view(cdb, company, id));

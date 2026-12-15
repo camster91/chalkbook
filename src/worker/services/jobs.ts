@@ -4,7 +4,7 @@ import type { CompanyRow } from '../company';
 import { isProvince, type Province } from '../tax/rates';
 import { newId, type CompanyDb } from '../tenant';
 import { claimableFrom, preTaxExpense, preTaxPayment } from './income';
-import { fail, inUse, notFound, ok, type Actor, type Result } from './types';
+import { fail, inUse, isReferencedError, notFound, notReferenced, ok, type Actor, type Result, type WriteHooks } from './types';
 
 export interface JobRow {
   id: string;
@@ -180,6 +180,7 @@ export async function deleteJob(
   company: CompanyRow,
   id: string,
   actor: Actor,
+  hooks: WriteHooks = {},
 ): Promise<Result<true>> {
   const before = await getJob(cdb, company, id);
   if (!before) return notFound;
@@ -187,9 +188,17 @@ export async function deleteJob(
     const hit = await cdb.first(`SELECT 1 AS x FROM ${table} WHERE company_id = ?1 AND ${col} = ?2 LIMIT 1`, id);
     if (hit) return inUse;
   }
-  await cdb.batch([
-    { sql: `DELETE FROM jobs WHERE company_id = ?1 AND id = ?2`, params: [id] },
-    auditStatement({ ...actor, entity: 'job', entityId: id, action: 'delete', before: jobJson(before) }),
-  ]);
+  await hooks.beforeWrite?.();
+  try {
+    await cdb.batch([
+      // Checked again inside the write: a record made in between stops the delete.
+      ...notReferenced('jobs', JOB_REFS, id),
+      { sql: `DELETE FROM jobs WHERE company_id = ?1 AND id = ?2`, params: [id] },
+      auditStatement({ ...actor, entity: 'job', entityId: id, action: 'delete', before: jobJson(before) }),
+    ]);
+  } catch (e) {
+    if (isReferencedError(e, 'jobs')) return inUse;
+    throw e;
+  }
   return ok(true);
 }

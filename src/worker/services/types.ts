@@ -37,3 +37,19 @@ export const notFound = fail({ status: 404, error: 'not_found' });
 export const inUse = fail({ status: 409, error: 'in_use' });
 export const conflict = (error: string, existingId?: string) =>
   fail(existingId ? { status: 409, error, existingId } : { status: 409, error });
+
+export interface WriteHooks {
+  // Tests only: runs after a record is read and checked, before it is written.
+  beforeWrite?: () => Promise<void>;
+}
+
+// Batch statements that fail (NOT NULL on `table.name`) if any row in `refs` points at record
+// `?2` when the batch runs, so a check-then-delete cannot leave a reference to a deleted record.
+export const notReferenced = (table: string, refs: [string, string][], id: string) =>
+  refs.map(([t, col]) => ({
+    sql: `UPDATE ${table} SET name = CASE WHEN EXISTS (SELECT 1 FROM ${t} WHERE company_id = ?1 AND ${col} = ?2) THEN NULL ELSE name END
+      WHERE company_id = ?1 AND id = ?2`,
+    params: [id],
+  }));
+export const isReferencedError = (e: unknown, table: string) =>
+  e instanceof Error && new RegExp(`NOT NULL constraint failed: ${table}\\.name\\b`).test(e.message);

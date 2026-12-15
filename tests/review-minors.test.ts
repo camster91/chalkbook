@@ -2,10 +2,13 @@
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { loadCompany } from '../src/worker/company';
+import { deleteContact } from '../src/worker/services/contacts';
+import { attachReceipt, updateExpense } from '../src/worker/services/expenses';
+import { deleteJob } from '../src/worker/services/jobs';
 import { claimableFrom, costsBetween } from '../src/worker/services/income';
 import { companyDb } from '../src/worker/tenant';
 import { api, get, post, resetAuthState, signUp } from './helpers';
-import { j, line, newClient, newDoc, pay, sentInvoice } from './doc-helpers';
+import { j, line, newClient, newDoc, newJob, pay, sentInvoice } from './doc-helpers';
 
 beforeEach(resetAuthState);
 
@@ -44,5 +47,87 @@ describe('M3: amounts are capped at $10 million', () => {
     expect(d.status).toBe(422);
     const e = await api('/api/expenses', post({ expenseDate: '2026-06-15', category: 'materials', totalCents: 1_000_000_001 }, cookie));
     expect(e.status).toBe(422);
+  });
+});
+
+describe('M6: an expense removed while it is being edited', () => {
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+  async function setup() {
+    const s = await signUp();
+    const ex = await j(await api('/api/expenses', post({ expenseDate: '2026-06-15', category: 'materials', totalCents: 1000 }, s.cookie)));
+    const company = (await loadCompany(env.DB, s.companyId))!;
+    const removeNow = async () => {
+      expect((await api(`/api/expenses/${ex.id}`, { method: 'DELETE', headers: { cookie: s.cookie } })).status).toBe(200);
+    };
+    const updates = async () =>
+      (await env.DB.prepare(`SELECT COUNT(*) AS n FROM audit_log WHERE company_id = ?1 AND entity = 'expense' AND action = 'update'`).bind(s.companyId).first<{ n: number }>())!.n;
+    return { ...s, ex, company, cdb: companyDb(env.DB, s.companyId), removeNow, updates };
+  }
+
+  it('an edit says removed and writes no update audit row', async () => {
+    const t = await setup();
+    const res = await updateExpense(t.cdb, t.company, t.ex.id, { totalCents: 2000 }, { actor: 'user' }, { beforeWrite: t.removeNow });
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.fail).toMatchObject({ status: 409, error: 'removed' });
+    expect(await t.updates()).toBe(0);
+    expect((await env.DB.prepare(`SELECT total_cents FROM expenses WHERE id = ?1`).bind(t.ex.id).first<{ total_cents: number }>())!.total_cents).toBe(1000);
+  });
+
+  it('a receipt says removed, leaves no object behind and writes no audit row', async () => {
+    const t = await setup();
+    const res = await attachReceipt(t.cdb, t.company, t.ex.id, { read: async () => PNG }, { actor: 'user' }, {
+      bucket: env.RECEIPTS, beforeWrite: t.removeNow,
+    });
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.fail).toMatchObject({ status: 409, error: 'removed' });
+    expect(await t.updates()).toBe(0);
+    expect((await env.RECEIPTS.list({ prefix: `receipts/${t.companyId}/` })).objects).toHaveLength(0);
+  });
+});
+
+describe('M7: deleting a contact or job that gets used in between', () => {
+  it('a document made for the client after the check stops the delete (in_use)', async () => {
+    const { cookie, companyId } = await signUp();
+    const client = await newClient(cookie);
+    const company = (await loadCompany(env.DB, companyId))!;
+    const res = await deleteContact(companyDb(env.DB, companyId), company, client.id, { actor: 'user' }, {
+      beforeWrite: async () => void (await newDoc(cookie, client.id)),
+    });
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.fail).toMatchObject({ status: 409, error: 'in_use' });
+    expect((await api(`/api/contacts/${client.id}`, get(cookie))).status).toBe(200);
+  });
+
+  it('a trip on the job made after the check stops the delete (in_use)', async () => {
+    const { cookie, companyId } = await signUp();
+    const client = await newClient(cookie);
+    const job = await newJob(cookie, client.id);
+    const company = (await loadCompany(env.DB, companyId))!;
+    const res = await deleteJob(companyDb(env.DB, companyId), company, job.id, { actor: 'user' }, {
+      beforeWrite: async () => void (await api('/api/trips', post({ tripDate: '2026-06-01', kmTenths: 10, jobId: job.id }, cookie))),
+    });
+    expect(res.ok).toBe(false);
+    expect((await api(`/api/jobs/${job.id}`, get(cookie))).status).toBe(200);
+  });
+
+  it('with nothing in the way, the delete still works', async () => {
+    const { cookie, companyId } = await signUp();
+    const client = await newClient(cookie);
+    const company = (await loadCompany(env.DB, companyId))!;
+    expect((await deleteContact(companyDb(env.DB, companyId), company, client.id, { actor: 'user' })).ok).toBe(true);
+  });
+});
+
+describe('M8: a client with invoices or deposits cannot become a subcontractor', () => {
+  it('refuses with in_use for a document, and for a deposit', async () => {
+    const { cookie } = await signUp();
+    const a = await newClient(cookie);
+    await newDoc(cookie, a.id);
+    expect((await api(`/api/contacts/${a.id}`, post({ type: 'sub' }, cookie, 'PATCH'))).status).toBe(409);
+    const b = await newClient(cookie, { name: 'Bea' });
+    expect((await api('/api/deposits', post({ clientId: b.id, amountCents: 1000, receivedDate: '2026-06-01', method: 'cash' }, cookie))).status).toBe(201);
+    expect((await api(`/api/contacts/${b.id}`, post({ type: 'sub' }, cookie, 'PATCH'))).status).toBe(409);
+    const c = await newClient(cookie, { name: 'Cy' });
+    expect((await api(`/api/contacts/${c.id}`, post({ type: 'sub' }, cookie, 'PATCH'))).status).toBe(200);
   });
 });

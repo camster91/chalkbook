@@ -4,7 +4,7 @@ import { bad, isFail, type Fail } from '../company-fields';
 import type { CompanyRow } from '../company';
 import { isProvince, type Province } from '../tax/rates';
 import { newId, type CompanyDb } from '../tenant';
-import { fail, inUse, notFound, ok, type Actor, type Result } from './types';
+import { fail, inUse, isReferencedError, notFound, notReferenced, ok, type Actor, type Result, type WriteHooks } from './types';
 
 export interface ContactRow {
   id: string;
@@ -196,9 +196,11 @@ export async function updateContact(
   const parsed = parseContact(input, true);
   if (isFail(parsed)) return fail(parsed);
   if (parsed.type === 'sub' && before.type === 'client') {
-    // A job needs a client; do not turn one into a sub while jobs still use it.
-    const job = await cdb.first(`SELECT 1 AS x FROM jobs WHERE company_id = ?1 AND client_id = ?2 LIMIT 1`, id);
-    if (job) return inUse;
+    // Jobs, quotes, invoices and deposits need a client; do not turn one into a sub while any uses it.
+    for (const t of ['jobs', 'documents', 'deposits']) {
+      const hit = await cdb.first(`SELECT 1 AS x FROM ${t} WHERE company_id = ?1 AND client_id = ?2 LIMIT 1`, id);
+      if (hit) return inUse;
+    }
   }
   const next: ContactRow = { ...before, ...parsed };
   await cdb.batch([
@@ -231,6 +233,7 @@ export async function deleteContact(
   _company: CompanyRow,
   id: string,
   actor: Actor,
+  hooks: WriteHooks = {},
 ): Promise<Result<true>> {
   const before = await getContact(cdb, id);
   if (!before) return notFound;
@@ -238,10 +241,18 @@ export async function deleteContact(
     const hit = await cdb.first(`SELECT 1 AS x FROM ${table} WHERE company_id = ?1 AND ${col} = ?2 LIMIT 1`, id);
     if (hit) return inUse;
   }
-  await cdb.batch([
-    { sql: `DELETE FROM contacts WHERE company_id = ?1 AND id = ?2`, params: [id] },
-    auditStatement({ ...actor, entity: 'contact', entityId: id, action: 'delete', before: contactJson(before) }),
-  ]);
+  await hooks.beforeWrite?.();
+  try {
+    await cdb.batch([
+      // Checked again inside the write: a record made in between stops the delete.
+      ...notReferenced('contacts', CONTACT_REFS, id),
+      { sql: `DELETE FROM contacts WHERE company_id = ?1 AND id = ?2`, params: [id] },
+      auditStatement({ ...actor, entity: 'contact', entityId: id, action: 'delete', before: contactJson(before) }),
+    ]);
+  } catch (e) {
+    if (isReferencedError(e, 'contacts')) return inUse;
+    throw e;
+  }
   return ok(true);
 }
 
