@@ -17,6 +17,7 @@ import { jobRoutes } from './routes/jobs';
 import { overviewRoutes } from './routes/overview';
 import { paymentRoutes } from './routes/payments';
 import { publicRoutes } from './routes/public';
+import { publicInfoRoutes } from './routes/public-info';
 import { reportRoutes } from './routes/reports';
 import { tripRoutes } from './routes/trips';
 import { uploadRoutes } from './routes/upload';
@@ -31,6 +32,8 @@ app.use('*', originCheck);
 
 app.get('/api/health', (c) => c.json({ ok: true }));
 app.route('/api/auth', authRoutes);
+// Support and privacy contact addresses for the signed-out pages.
+app.route('/api/public-info', publicInfoRoutes);
 
 // The client's link to a quote or invoice: no sign-in, found by its random token.
 app.route('/d', publicRoutes);

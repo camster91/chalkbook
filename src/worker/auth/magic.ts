@@ -39,7 +39,8 @@ async function withinLimits(db: D1Database, email: string, ip: string, now: numb
   return emailCount <= EMAIL_LIMIT && ipCount <= IP_LIMIT;
 }
 
-export type LinkResult = 'sent' | 'limited';
+// 'failed': the email could not be sent (the error is logged and shown on the admin page).
+export type LinkResult = 'sent' | 'limited' | 'failed';
 
 // Housekeeping on every link request: tokens expired over a day ago, counters over two hours old.
 async function cleanup(db: D1Database, now: number): Promise<void> {
@@ -67,9 +68,10 @@ export async function requestLink(env: Env, email: string, ip: string, origin: s
         `Use this link to sign in to ${APP_NAME}. It works once and expires in ${TOKEN_MINUTES} minutes.\n\n` +
         `${link}\n\nIf you did not ask for this, you can ignore this email.`,
     });
-  } catch (err) {
-    // Same answer as success, so a failure cannot be used to probe addresses.
-    console.error('sign-in email failed', err);
+  } catch {
+    // sendEmail has already logged it (without the address) and stored it for the admin page.
+    // The person is told plainly that no email went out rather than told to check their inbox.
+    return 'failed';
   }
   return 'sent';
 }

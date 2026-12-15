@@ -11,7 +11,8 @@ import { NotFound } from './NotFound';
 
 type Plain = 'google_client_id' | 'turnstile_site_key' | 'app_url' | 'write_limit_per_hour' | 'email_from' | 'support_email' | 'privacy_contact_email';
 type Secret = 'google_client_secret' | 'turnstile_secret';
-type Settings = Record<Plain, string | null> & Record<`${Secret}_set`, boolean>;
+type Settings = Record<Plain, string | null> &
+  Record<`${Secret}_set`, boolean> & { last_email_error?: { at: string; message: string } | null };
 
 interface Usage {
   companyCount: number;
@@ -129,6 +130,7 @@ function SettingsForm({ current, onSaved }: { current: Settings; onSaved: () => 
             {error.text}
           </Notice>
         )}
+        <EmailStatus error={current.last_email_error ?? null} />
         <div className="sp-row">
           <button type="submit" className="sp-button">
             Save settings
@@ -159,6 +161,25 @@ function SettingsForm({ current, onSaved }: { current: Settings; onSaved: () => 
         They apply right away, for every company on {APP_NAME}. A wrong sign-in setting can stop people from signing in.
       </Confirm>
     </section>
+  );
+}
+
+// Read-only: the last email that failed to send (sign-in link or monthly backup).
+function EmailStatus({ error }: { error: { at: string; message: string } | null }) {
+  const when = error ? new Date(error.at) : null;
+  return (
+    <div className="sp-stack" style={{ '--gap': '6px' } as CSSProperties} aria-labelledby="admin-email-status">
+      <h3 id="admin-email-status" className="sp-label">
+        Last email error
+      </h3>
+      {error && when ? (
+        <Notice tone="negative">
+          {Number.isNaN(when.getTime()) ? error.at : when.toLocaleString('en-CA')}: {error.message}
+        </Notice>
+      ) : (
+        <p className="muted">None recorded.</p>
+      )}
+    </div>
   );
 }
 

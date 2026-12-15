@@ -23,11 +23,22 @@ const EMAIL_KEYS = ['email_from', 'support_email', 'privacy_contact_email'] as c
 const SECRET_KEYS = ['google_client_secret', 'turnstile_secret'] as const;
 const MAX_LEN = 500;
 
+// Read-only: written by sendEmail when a send fails ({ at, message }). Not accepted by PUT.
+function lastEmailError(raw: string | null): { at: string; message: string } | null {
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as { at?: unknown; message?: unknown };
+    return typeof v.at === 'string' && typeof v.message === 'string' ? { at: v.at, message: v.message } : null;
+  } catch {
+    return null;
+  }
+}
+
 adminRoutes.get('/settings', async (c) => {
   const out: Record<string, string | boolean | null> = {};
   for (const k of [...PLAIN_KEYS, ...URL_KEYS, ...NUMBER_KEYS, ...EMAIL_KEYS]) out[k] = (await getSetting(c.env.DB, k)) || null;
   for (const k of SECRET_KEYS) out[`${k}_set`] = Boolean(await getSetting(c.env.DB, k));
-  return c.json(out);
+  return c.json({ ...out, last_email_error: lastEmailError(await getSetting(c.env.DB, 'last_email_error')) });
 });
 
 adminRoutes.put('/settings', async (c) => {

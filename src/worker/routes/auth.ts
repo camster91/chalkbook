@@ -28,6 +28,7 @@ authRoutes.post('/link', async (c) => {
   if (!(await turnstilePasses(c.env, body?.turnstileToken, ip))) return c.json({ error: 'turnstile_failed' }, 403);
   const result = await requestLink(c.env, email, ip, new URL(c.req.url).origin);
   if (result === 'limited') return c.json({ error: 'rate_limited' }, 429);
+  if (result === 'failed') return c.json({ error: 'email_failed' }, 503);
   return c.json({ ok: true });
 });
 
