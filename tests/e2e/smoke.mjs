@@ -3,9 +3,13 @@
 // Signs up by magic link (clicking the server-rendered verify form, which must carry a real
 // Origin), creates a company on Setup, sees the Overview, then approves an AI connection on the
 // /authorize consent page (another server-rendered form POST).
-// Env: CHROME_PATH (default /usr/bin/google-chrome), E2E_PORT (default 8787).
+// Then it walks the working screens: a client and a quote from the editor, convert, send, the
+// client link, a payment, an expense with a receipt photo, and a trip.
+// Env: CHROME_PATH (default /usr/bin/google-chrome), E2E_PORT (default 8787),
+//   SCREENS_DIR (optional: save screenshots at 1440 and 375 px, light and dark, there).
 import { execFileSync, spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { crc32, deflateSync } from 'node:zlib';
 import { chromium } from 'playwright-core';
 
 const PORT = process.env.E2E_PORT ?? '8787';
@@ -18,6 +22,27 @@ const step = (msg) => console.log(`- ${msg}`);
 
 function fail(msg) {
   throw new Error(msg);
+}
+
+// A real 1200 x 900 PNG (a soft gradient) for the receipt upload.
+function pngBytes(w = 1200, h = 900) {
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(td));
+    return Buffer.concat([len, td, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr.set([8, 2, 0, 0, 0], 8);
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) raw.set([240 - (y % 60), 235, 220 + (x % 30)], y * (w * 3 + 1) + 1 + x * 3);
+  }
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
 // Local database: migrations, an email "from" address (sign-in mail needs one), no leftover limits.
@@ -54,6 +79,105 @@ async function signInLink(email) {
   fail(`no sign-in email found in the wrangler log:\n${log.slice(-3000)}`);
 }
 
+// Client, quote, convert, send, client link, payment, expense with a receipt, trip.
+async function walkScreens(page) {
+  const dialog = () => page.getByRole('dialog');
+  const getJson = (path) => page.evaluate(async (p) => (await fetch(p)).json(), path);
+
+  await page.goto(`${BASE}/invoices`);
+  await page.getByRole('button', { name: 'New quote' }).click();
+  await dialog().getByRole('button', { name: 'Add new client' }).click();
+  await dialog().getByLabel('Client name').fill('Maple Homes');
+  await dialog().getByRole('button', { name: 'Add client' }).click();
+  await dialog().getByLabel('Client', { exact: true }).locator('option:checked', { hasText: 'Maple Homes' }).waitFor({ state: 'attached' });
+  await dialog().getByLabel('Description').fill('Replace water heater');
+  await dialog().getByLabel('Unit price').fill('1200');
+  await dialog().getByRole('button', { name: 'Save draft' }).click();
+  await dialog().getByText('Saved as a draft: Q-0001').waitFor();
+  await dialog().getByRole('link', { name: 'Open quote' }).click();
+  await page.getByRole('heading', { name: 'Quote Q-0001' }).waitFor();
+  step('client added and quote saved from the editor');
+
+  await page.getByRole('button', { name: 'Turn into invoice' }).click();
+  await page.getByRole('heading', { name: 'Invoice INV-0001' }).waitFor();
+  await page.getByText('$1,356.00').first().waitFor(); // $1,200 + 13% HST, from the server
+  await page.getByRole('button', { name: 'Mark as sent' }).click();
+  await dialog().getByRole('button', { name: 'Mark as sent' }).click();
+  await page.locator('.sp-badge', { hasText: 'Pending' }).waitFor();
+  step('quote converted to INV-0001 and sent');
+
+  await page.getByRole('button', { name: 'Copy client link' }).click();
+  await page.getByText('Client link copied.').waitFor();
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+  if (!/\/d\/[A-Za-z0-9_-]{20,}$/.test(link)) fail(`odd client link: ${link}`);
+  const client = await page.context().newPage();
+  await client.goto(link);
+  await client.getByText('INV-0001').first().waitFor();
+  await client.getByText('Maple Homes').first().waitFor();
+  await client.close();
+  step('client link copied and opened');
+
+  await page.getByRole('button', { name: 'Mark paid' }).click();
+  await dialog().getByRole('button', { name: 'Record payment' }).click();
+  await page.locator('.sp-badge', { hasText: 'Paid' }).waitFor();
+  step('payment recorded; invoice Paid');
+
+  await page.goto(`${BASE}/expenses`);
+  await page.getByRole('button', { name: 'Snap receipt' }).click();
+  await dialog().getByLabel('Receipt photo').setInputFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: pngBytes() });
+  await dialog().getByAltText('The receipt you chose').waitFor();
+  await dialog().getByLabel('Total paid (CAD)').fill('45.20');
+  await dialog().getByLabel('GST/HST paid').fill('5.20');
+  await dialog().getByLabel('Seller (optional)').fill('Home Depot');
+  await dialog().getByLabel('Category').selectOption('materials');
+  await dialog().getByRole('button', { name: 'Save expense' }).click();
+  await page.getByRole('button', { name: /Home Depot/ }).waitFor();
+  const [exp] = await getJson('/api/expenses');
+  if (!exp?.hasReceipt) fail('the expense has no receipt after upload');
+  const type = await page.evaluate(async (id) => (await fetch(`/api/expenses/${id}/receipt`)).headers.get('content-type'), exp.id);
+  if (type !== 'image/jpeg') fail(`receipt stored as ${type}, expected image/jpeg`);
+  step('expense saved with a shrunk JPEG receipt');
+
+  await page.getByRole('tab', { name: 'Trips' }).click();
+  await page.getByRole('button', { name: 'Log trip' }).click();
+  await dialog().getByLabel('Distance (km)').fill('42.5');
+  await dialog().getByLabel('Note (optional)').fill('Supplier run');
+  await dialog().getByRole('button', { name: 'Save trip' }).click();
+  await page.getByText('42.5 km').first().waitFor();
+  step('trip logged');
+
+  if (process.env.SCREENS_DIR) await screenshots(page, process.env.SCREENS_DIR, exp.id);
+}
+
+async function screenshots(page, dir, expenseId) {
+  mkdirSync(dir, { recursive: true });
+  const [inv] = await page.evaluate(async () => (await fetch('/api/documents?kind=invoice')).json());
+  const shots = [
+    ['invoices', '/invoices'],
+    ['quotes', '/invoices?tab=quotes'],
+    ['deposits', '/invoices?tab=deposits'],
+    ['invoice-view', `/invoices/${inv.id}`],
+    ['editor', '/invoices/new'],
+    ['expenses', '/expenses'],
+    ['expense-form', `/expenses/${expenseId}`],
+    ['trips', '/expenses?tab=trips'],
+  ];
+  for (const scheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const width of [1440, 375]) {
+      await page.setViewportSize({ width, height: width === 375 ? 812 : 900 });
+      for (const [name, path] of shots) {
+        await page.goto(BASE + path);
+        await page.waitForLoadState('networkidle');
+        await page.screenshot({ path: `${dir}/${name}-${width}-${scheme}.png`, fullPage: true });
+      }
+    }
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  step(`screenshots saved to ${dir}`);
+}
+
 const browser = await chromium.launch({ executablePath: CHROME });
 try {
   await waitForServer();
@@ -62,7 +186,8 @@ try {
   if ((await status('/')) !== 200) fail('/ should be 200');
   step('worker started; /api/me 401, / 200');
 
-  const page = await browser.newPage();
+  const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] });
+  const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
 
@@ -83,11 +208,15 @@ try {
 
   await page.getByLabel('Business name').fill('Smoke Test Plumbing');
   await page.getByLabel('Province or territory').selectOption('ON');
+  await page.getByRole('switch', { name: 'Registered for GST/HST' }).check();
+  await page.getByLabel('Registered from').fill('2025-01-01');
   await page.getByRole('button', { name: /^Start using/ }).click();
   await page.waitForURL(`${BASE}/`);
   await page.getByText('Owed to you').waitFor();
   await page.getByText('Smoke Test Plumbing').first().waitFor();
   step('company created, Overview shown');
+
+  await walkScreens(page);
 
   // Consent page: register a client, open /authorize signed in, press Approve.
   const REDIRECT = 'https://client.example/cb';

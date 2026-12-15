@@ -274,7 +274,7 @@ function EditorForm({ kind, doc, onClose, onSaved }: { kind: Kind; doc?: Doc; on
         </button>
       </fieldset>
 
-      <Field label="Notes (optional)" hint="Shown to the client on the invoice." error={errors.notes}>
+      <Field label="Notes (optional)" hint={`Shown to the client on the ${word}.`} error={errors.notes}>
         <textarea className="sp-input" rows={2} maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} />
       </Field>
 
