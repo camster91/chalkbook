@@ -41,6 +41,19 @@ export function Privacy() {
         it runs its network. Emails, like sign-in links and the monthly backup, are sent through Cloudflare.
       </p>
 
+      <h2>Signing in</h2>
+      <p>
+        If the person who runs this {APP_NAME} site turns on Google sign-in and you use it, Google receives the sign-in and
+        tells {APP_NAME} your email address. If they turn on the Cloudflare Turnstile check, the sign-in form runs it to stop
+        bots, and Cloudflare receives details about your browser for that check.
+      </p>
+
+      <h2>Who runs this site</h2>
+      <p>
+        The person who runs this {APP_NAME} site can see company names and how many records each one has (Admin usage), to
+        run the service. They do not see your records there.
+      </p>
+
       <h2>AI apps you connect</h2>
       <p>
         If you connect an AI app, like Claude or ChatGPT, that app can read and add records for your company. What it receives is
@@ -50,8 +63,8 @@ export function Privacy() {
 
       <h2>Keep your records in Canada</h2>
       <p>
-        CRA expects business records to be kept in Canada. Each month {APP_NAME} emails you a copy of all your records. Save it
-        on a computer or drive you keep in Canada.
+        CRA expects business records to be kept in Canada. Each month {APP_NAME} emails you a copy of all your records, or a
+        sign-in link to download it when your records are larger. Save it on a computer or drive you keep in Canada.
       </p>
 
       <h2>Get a copy, or delete everything</h2>

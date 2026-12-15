@@ -35,6 +35,16 @@ describe('Privacy and Terms', () => {
     expect(document.body.textContent).not.toMatch(/hosted in Canada|Chalkbook/);
   });
 
+  it('Privacy says what the backup email holds, and names Google sign-in, Turnstile and Admin usage', () => {
+    mockApi({ '/api/public-info': () => json(200, INFO) });
+    renderAt('/privacy');
+    const text = document.body.textContent ?? '';
+    expect(text).toMatch(/emails you a copy of all your records, or a sign-in link to download it when your records are larger/);
+    expect(text).toMatch(/Google receives the sign-in/);
+    expect(text).toMatch(/Cloudflare Turnstile/);
+    expect(text).toMatch(/can see company names and how many records each one has/);
+  });
+
   it('Terms works signed out and carries the tool statement', async () => {
     mockApi({ '/api/public-info': () => json(200, { supportEmail: null, privacyContactEmail: null }) });
     renderAt('/terms');
