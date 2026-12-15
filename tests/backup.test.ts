@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers';
 import { strFromU8, unzipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APP_NAME } from '../src/shared/brand';
-import { BACKUP_BODY, MAX_ATTACH_BYTES, sendMonthlyBackups } from '../src/worker/backup';
+import { BACKUP_BODY, BACKUPS_PER_RUN, D1_QUERY_LIMIT, MAX_ATTACH_BYTES, QUERIES_PER_COMPANY, sendMonthlyBackups } from '../src/worker/backup';
 import { readUpTo, zipStream } from '../src/worker/export/zip';
 import { purgeRemovedReceipts } from '../src/worker/purge';
 import worker from '../src/worker/index';
@@ -149,6 +149,69 @@ describe('monthly backup', () => {
   });
 });
 
+// Counts every D1 query (a batch counts as one), the way D1's per-invocation limit does.
+function countingEnv(base: typeof env) {
+  let n = 0;
+  const wrapStmt = (st: D1PreparedStatement): D1PreparedStatement =>
+    new Proxy(st, {
+      get(t, k) {
+        if (k === 'bind') return (...a: unknown[]) => wrapStmt(t.bind(...a));
+        if (k === 'first' || k === 'all' || k === 'run' || k === 'raw') return (...a: unknown[]) => (n++, (t as any)[k](...a));
+        const v = (t as any)[k];
+        return typeof v === 'function' ? v.bind(t) : v;
+      },
+    });
+  const DB = new Proxy(base.DB, {
+    get(t, k) {
+      if (k === 'prepare') return (sql: string) => wrapStmt(t.prepare(sql));
+      if (k === 'batch') return (sts: D1PreparedStatement[]) => (n++, t.batch(sts));
+      const v = (t as any)[k];
+      return typeof v === 'function' ? v.bind(t) : v;
+    },
+  });
+  return { e: Object.assign(Object.create(base), { DB }) as typeof env, count: () => n };
+}
+
+describe('backup query budget', () => {
+  it('a company with a little of everything stays inside the per-company estimate, and a full run inside half the D1 limit', async () => {
+    const a = await company('a@example.test', 'Alpha Client');
+    const ex = await j(await api('/api/expenses', post({ expenseDate: '2026-06-01', category: 'materials', totalCents: 100 }, a.cookie)));
+    await api(`/api/expenses/${ex.id}/receipt`, { method: 'PUT', headers: { cookie: a.cookie }, body: PNG });
+    const { e: mail, sent } = mailEnv();
+    const { e, count } = countingEnv(mail);
+    await sendMonthlyBackups(e, NOW);
+    expect(sent).toHaveLength(1);
+    // The run itself: one list query, then the company.
+    expect(count() - 1).toBeLessThanOrEqual(QUERIES_PER_COMPANY);
+    expect(1 + BACKUPS_PER_RUN * QUERIES_PER_COMPANY).toBeLessThanOrEqual(D1_QUERY_LIMIT / 2);
+  });
+
+  it('each run backs up at most BACKUPS_PER_RUN companies; the next run carries on', async () => {
+    for (let i = 0; i < BACKUPS_PER_RUN + 2; i++) await signUp({ email: `c${i}@example.test` });
+    const { e, sent } = mailEnv();
+    await sendMonthlyBackups(e, NOW);
+    expect(sent).toHaveLength(BACKUPS_PER_RUN);
+    await sendMonthlyBackups(e, new Date('2026-12-01T14:00:00Z'));
+    expect(sent).toHaveLength(BACKUPS_PER_RUN + 2);
+    expect(new Set(sent.map((m) => m.to)).size).toBe(BACKUPS_PER_RUN + 2);
+    await sendMonthlyBackups(e, new Date('2026-12-01T15:00:00Z'));
+    expect(sent).toHaveLength(BACKUPS_PER_RUN + 2);
+  });
+
+  it('a company that failed three times this month is not tried again until next month', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const a = await company('a@example.test', 'Alpha Client');
+    const bad = mailEnv(['a@example.test']);
+    for (let h = 0; h < 4; h++) await sendMonthlyBackups(bad.e, new Date(`2026-12-01T1${h}:00:00Z`));
+    expect((await logRows(a.companyId)).map((r) => r.ok)).toEqual([0, 0, 0]);
+    const good = mailEnv();
+    await sendMonthlyBackups(good.e, new Date('2026-12-02T10:00:00Z'));
+    expect(good.sent).toHaveLength(0);
+    await sendMonthlyBackups(good.e, new Date('2027-01-01T00:00:00Z'));
+    expect(good.sent).toHaveLength(1);
+  });
+});
+
 describe('receipt purge', () => {
   const day = 86_400_000;
   async function removedWithReceipt(cookie: string, companyId: string, removedAt: Date | null) {
@@ -236,18 +299,18 @@ describe('scheduled handler', () => {
     await Promise.all(waits);
     expect(sent).toHaveLength(0);
     expect(log).toHaveBeenCalledWith('receipts purged', 0);
-    await worker.scheduled!({ cron: '0 13 1-3 * *', scheduledTime: Date.now(), noRetry() {} } as ScheduledController, e, ctx);
+    await worker.scheduled!({ cron: CRON_BACKUP, scheduledTime: Date.now(), noRetry() {} } as ScheduledController, e, ctx);
     await Promise.all(waits);
     expect(sent).toHaveLength(1);
     // Days 2 and 3 run it again: a company already backed up this month is skipped, so a run cut
     // short on the 1st resumes where it stopped and nobody gets two emails.
-    await worker.scheduled!({ cron: '0 13 1-3 * *', scheduledTime: Date.now(), noRetry() {} } as ScheduledController, e, ctx);
+    await worker.scheduled!({ cron: CRON_BACKUP, scheduledTime: Date.now(), noRetry() {} } as ScheduledController, e, ctx);
     await Promise.all(waits);
     expect(sent).toHaveLength(1);
   });
 
-  it('the backup runs on the 1st, 2nd and 3rd; wrangler.jsonc has the same schedules', () => {
-    expect(CRON_BACKUP).toBe('0 13 1-3 * *');
+  it('the backup runs every hour on the 1st, 2nd and 3rd; wrangler.jsonc has the same schedules', () => {
+    expect(CRON_BACKUP).toBe('0 * 1-3 * *');
     expect(wranglerConfig).toContain(`"crons": ["${CRON_BACKUP}", "${CRON_PURGE}"]`);
     expect(wranglerConfig).not.toContain('--test-scheduled');
   });

@@ -1,8 +1,13 @@
-// Monthly backup (cron "0 13 1-3 * *"): each company's user gets an email with the full download
-// attached, or a sign-in link to it when it is over 5 MB. The only cross-company step is listing
-// companies and their user's email; everything else per company goes through companyDb.
-// One company's failure is logged (backup_log ok = 0) and never stops the others. A company that
-// already has an ok backup this month (UTC) is skipped, so a rerun picks up where it stopped.
+// Monthly backup (cron "0 * 1-3 * *", every hour on the 1st to the 3rd): each company's user gets
+// an email with the full download attached, or a sign-in link to it when it is over 5 MB. The only
+// cross-company step is listing companies and their user's email; everything else per company goes
+// through companyDb. One company's failure is logged (backup_log ok = 0) and never stops the others.
+//
+// D1 allows 1,000 queries per Worker invocation (Workers Paid; a batch counts as one), and every
+// later query fails once that is used up. So each run backs up at most BACKUPS_PER_RUN companies
+// that have no ok backup this month (UTC), and the next hourly run carries on: 72 runs a month,
+// room for 72 x 24 = 1,728 companies. A company that failed MAX_TRIES times this month waits for
+// next month, so failing companies cannot take every run's places.
 import { APP_NAME } from '../shared/brand';
 import { loadCompany } from './company';
 import { sendEmail } from './email';
@@ -14,6 +19,16 @@ import { getSetting } from './settings';
 import { companyDb, newId, type CompanyDb } from './tenant';
 
 export const MAX_ATTACH_BYTES = 5 * 1024 * 1024;
+
+export const D1_QUERY_LIMIT = 1000;
+// Queries for one company with a little data: the skip check, the company, the receipt total,
+// one page for each of the 11 tables in the full download, one page of receipts and the log row
+// (17 measured), rounded up to 20. tests/backup.test.ts checks the real count.
+export const QUERIES_PER_COMPANY = 20;
+// 1 + 24 x 20 = 481 queries: under half the limit, which leaves room for busy companies whose
+// tables run to several 500-row pages.
+export const BACKUPS_PER_RUN = 24;
+const MAX_TRIES = 3;
 
 export const BACKUP_BODY =
   `Here is this month's copy of your ${APP_NAME} records. CRA requires business records to be kept in Canada, ` +
@@ -91,9 +106,16 @@ function origin(v: string | null): string | null {
 
 export async function sendMonthlyBackups(env: Env, now: Date = new Date()): Promise<void> {
   const appUrl = origin(await getSetting(env.DB, 'app_url'));
-  // Cross-company: ids and the one user's email only.
+  // Cross-company: ids and the one user's email only, for companies still waiting this month.
+  const since = monthStart(now);
   const companies = await env.DB
-    .prepare(`SELECT c.id AS id, u.email AS email FROM companies c JOIN users u ON u.company_id = c.id ORDER BY c.created_at, c.id`)
+    .prepare(
+      `SELECT c.id AS id, u.email AS email FROM companies c JOIN users u ON u.company_id = c.id
+       WHERE NOT EXISTS (SELECT 1 FROM backup_log b WHERE b.company_id = c.id AND b.ok = 1 AND b.sent_at >= ?1)
+         AND (SELECT COUNT(*) FROM backup_log b WHERE b.company_id = c.id AND b.ok = 0 AND b.sent_at >= ?1) < ?2
+       ORDER BY c.created_at, c.id LIMIT ?3`,
+    )
+    .bind(since, MAX_TRIES, BACKUPS_PER_RUN)
     .all<{ id: string; email: string }>();
   for (const c of companies.results) await backupOne(env, c.id, c.email, now, appUrl);
 }

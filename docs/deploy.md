@@ -114,7 +114,7 @@ Use a real phone or browser on `https://chalkbook.ca`.
 - [ ] Reports: the GST/HST summary for this period shows the numbers and the notice.
 - [ ] Reports: download the bookkeeper pack and open the zip.
 - [ ] Overpayment race: open the same sent invoice in two tabs and record a payment for the full balance in both at once. One saves; the other says the payment is more than the balance (`over_balance`), not a server error. Also create two invoices quickly one after the other: they get different numbers. (This proves the live D1 error text matches what the code expects.)
-- [ ] Monthly backup: have one company with under 5 MB of receipts and one with over 5 MB. Run the backup now with "Run a cron now" below (the backup line). The small company gets the zip attached; the large one gets a download link. Check both emails arrive, and that "Last email error" on Admin says None recorded. (A company already backed up this month is skipped, so a second run sends nothing.)
+- [ ] Monthly backup: have one company with under 5 MB of receipts and one with over 5 MB. Run the backup now with "Run a cron now" below (the backup line). The small company gets the zip attached; the large one gets a download link. Check both emails arrive, and that "Last email error" on Admin says None recorded. (A company already backed up this month is skipped, so a second run sends nothing. One run backs up at most 24 companies.)
 - [ ] Daily receipt erase: run it with "Run a cron now" (the erase line) and check the terminal shows `receipts purged` with a number and no error.
 - [ ] AI connection: in Claude, add a custom connector with the address `https://chalkbook.ca/mcp`, sign in, Approve. Then ask: "Add a $56.50 Home Depot receipt for materials dated today, then show my HST summary for this quarter". Expect the expense in Chalkbook with the "Added by AI" badge, and the summary saying 1 unconfirmed entry. Connections are tied to the address they were made on: if the domain changes, reconnect.
 - [ ] Open `https://chalkbook.ca/privacy` and `/terms` signed out. On a phone, "Add to Home Screen" shows the Chalkbook icon and opens without the browser bar.
@@ -143,7 +143,7 @@ This runs the Worker on your computer, but its database, receipt storage and ema
 
 ```sh
 # Monthly backup email
-curl "http://localhost:8787/cdn-cgi/local/scheduled?cron=0+13+1-3+*+*"
+curl "http://localhost:8787/cdn-cgi/local/scheduled?cron=0+*+1-3+*+*"
 
 # Daily erase of receipt photos removed more than 30 days ago
 curl "http://localhost:8787/cdn-cgi/local/scheduled?cron=0+8+*+*+*"
@@ -178,7 +178,7 @@ npx wrangler d1 time-travel restore chalkbook --timestamp=2026-12-14T12:00:00Z
 
 Set in `wrangler.jsonc`, `triggers.crons`, times in UTC:
 
-- `0 13 1-3 * *`: monthly backup email to every company, on the 1st at 13:00 UTC. It runs again on the 2nd and 3rd, but a company already backed up that month is skipped, so those runs only finish what a cut-short run missed.
+- `0 * 1-3 * *`: monthly backup email to every company, every hour on the 1st, 2nd and 3rd. D1 allows 1,000 queries per run, and one company takes about 17, so each run backs up at most 24 companies that are not done yet this month (`BACKUPS_PER_RUN` in `src/worker/backup.ts`). The 72 runs cover about 1,700 companies a month; past that, raise the cap only after measuring, or move the backup to a queue. A company whose backup failed 3 times in a month is left until next month; check the logs for `monthly backup failed`.
 - `0 8 * * *`: daily, erases receipt photos of expenses removed more than 30 days ago.
 
 ## Costs
