@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api, errorMessage } from '../api';
+import { localDay, useCompany } from '../company';
 import { longDate } from '../dates';
 import { Dialog } from './Dialog';
 import { EmptyState } from './EmptyState';
@@ -16,6 +17,7 @@ export interface Notification {
 
 // The bell's list. Opening it marks everything as seen.
 export function NotificationsMenu({ open, onClose, onSeen }: { open: boolean; onClose: () => void; onSeen: () => void }) {
+  const company = useCompany();
   const [items, setItems] = useState<Notification[] | null>(null);
   const [problem, setProblem] = useState('');
 
@@ -46,7 +48,7 @@ export function NotificationsMenu({ open, onClose, onSeen }: { open: boolean; on
             <div>
               {n.title}
               <small>{n.body}</small>
-              <small>{longDate(n.at.slice(0, 10))}</small>
+              <small>{longDate(localDay(n.at, company))}</small>
             </div>
           </Link>
         ))}

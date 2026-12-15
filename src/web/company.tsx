@@ -52,3 +52,8 @@ export function todayFor(company: Pick<Company, 'timeZone'> | null, now: Date = 
   }
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
+
+/** A notification's `at` as a date: a YYYY-MM-DD stays, a timestamp becomes its date in the company's time zone. */
+export function localDay(at: string, company: Pick<Company, 'timeZone'> | null): string {
+  return at.length === 10 ? at : todayFor(company, new Date(at));
+}
