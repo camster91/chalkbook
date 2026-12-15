@@ -3,7 +3,7 @@ import { api, ApiError, errorMessage } from '../api';
 import { todayFor, useCompany } from '../company';
 import { AiBadge } from '../components/Badge';
 import { Confirm } from '../components/Confirm';
-import { Dialog } from '../components/Dialog';
+import { Dialog, useDialogClose, useFormChanges } from '../components/Dialog';
 import { Field } from '../components/Field';
 import { HistoryButton } from '../components/History';
 import { Notice } from '../components/Notice';
@@ -42,6 +42,8 @@ function Form({ trip, onClose, onSaved, onRemoved }: { trip?: Trip; onClose: () 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
+  useFormChanges([date, km, jobId, note], busy);
+  const cancel = useDialogClose(onClose);
   const [removing, setRemoving] = useState(false);
 
   async function submit(e: FormEvent) {
@@ -113,7 +115,7 @@ function Form({ trip, onClose, onSaved, onRemoved }: { trip?: Trip; onClose: () 
             Remove
           </button>
         )}
-        <button type="button" className="sp-button sp-secondary sp-push" onClick={onClose}>
+        <button type="button" className="sp-button sp-secondary sp-push" onClick={cancel}>
           Cancel
         </button>
         <button type="submit" className="sp-button" aria-busy={busy} disabled={busy}>

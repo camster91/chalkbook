@@ -4,7 +4,7 @@ import { api, ApiError, errorMessage } from '../api';
 import { todayFor, useCompany } from '../company';
 import { AiBadge } from '../components/Badge';
 import { Confirm } from '../components/Confirm';
-import { Dialog } from '../components/Dialog';
+import { Dialog, useDialogClose, useFormChanges } from '../components/Dialog';
 import { EmptyState } from '../components/EmptyState';
 import { Field } from '../components/Field';
 import { Icon } from '../components/Icon';
@@ -189,6 +189,8 @@ function DepositForm({ clients, onClose, onSaved }: { clients: Contact[]; onClos
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
+  useFormChanges([clientId, amount, date, method], busy);
+  const cancel = useDialogClose(onClose);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -247,7 +249,7 @@ function DepositForm({ clients, onClose, onSaved }: { clients: Contact[]; onClos
         </Notice>
       )}
       <div className="sp-row">
-        <button type="button" className="sp-button sp-secondary" onClick={onClose}>
+        <button type="button" className="sp-button sp-secondary" onClick={cancel}>
           Cancel
         </button>
         <button type="submit" className="sp-button sp-push" aria-busy={busy} disabled={busy}>

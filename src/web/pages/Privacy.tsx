@@ -77,13 +77,13 @@ export function Privacy() {
       <p>Receipt photos of expenses you remove are erased 30 days after you remove them.</p>
 
       <h2>Questions</h2>
-      {privacyContactEmail ? (
+      {privacyContactEmail || supportEmail ? (
         <p>
           For questions about your data, or to ask what we hold about you, email{' '}
-          <a href={`mailto:${privacyContactEmail}`}>{privacyContactEmail}</a>.
+          <a href={`mailto:${privacyContactEmail ?? supportEmail}`}>{privacyContactEmail ?? supportEmail}</a>.
         </p>
       ) : (
-        <p>For questions about your data, contact the person who runs this {APP_NAME} site.</p>
+        <p>For questions about your data, or to ask what we hold about you: Use the Help link in the app.</p>
       )}
       {supportEmail && (
         <p>

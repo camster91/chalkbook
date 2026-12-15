@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Dialog } from './Dialog';
+import { Dialog, useDialogClose, useFormChanges } from './Dialog';
 
 afterEach(cleanup);
 
@@ -42,5 +42,40 @@ describe('Dialog', () => {
     fireEvent.click(screen.getByText('Sure?').closest('dialog')!);
     expect(screen.queryByText('Sure?')).toBeNull();
     expect(outerClose).not.toHaveBeenCalled();
+  });
+});
+
+function Typed({ onClose }: { onClose: () => void }) {
+  const [v, setV] = useState('');
+  useFormChanges([v]);
+  const cancel = useDialogClose(onClose);
+  return (
+    <>
+      <input aria-label="Km" value={v} onChange={(e) => setV(e.target.value)} />
+      <button type="button" onClick={cancel}>
+        Cancel
+      </button>
+    </>
+  );
+}
+
+describe('Dialog with a form', () => {
+  it('closes at once when nothing changed; asks first when the form has typed changes', () => {
+    const closed = vi.fn();
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(
+      <Dialog open title="Log a trip" onClose={closed}>
+        <Typed onClose={closed} />
+      </Dialog>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(closed).toHaveBeenCalledTimes(1);
+    expect(ask).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Km'), { target: { value: '12' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(closed).toHaveBeenCalledTimes(1);
+    ask.mockRestore();
   });
 });

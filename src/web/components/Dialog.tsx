@@ -1,5 +1,27 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { UnsavedGuard, useGuardedClose } from '../unsaved';
 import { Icon } from './Icon';
+
+// A form inside a Dialog reports whether it has unsaved changes (useFormChanges); the dialog then
+// asks before Escape, ×, the backdrop or the form's Cancel (useDialogClose) throw them away, and
+// holds back navigation and refresh while they last.
+const DirtyContext = createContext<{ report: (dirty: boolean) => void; close: () => void } | null>(null);
+
+/** True when `values` differ from how they were when the form opened (and it is not saving). */
+export function useFormChanges(values: unknown, saving = false): boolean {
+  const snapshot = JSON.stringify(values);
+  const [initial] = useState(snapshot);
+  const dirty = !saving && snapshot !== initial;
+  const ctx = useContext(DirtyContext);
+  useEffect(() => ctx?.report(dirty), [dirty, ctx]);
+  useEffect(() => () => ctx?.report(false), [ctx]);
+  return dirty;
+}
+
+/** The dialog's own close, which asks first when its form has unsaved changes. */
+export function useDialogClose(fallback: () => void): () => void {
+  return useContext(DirtyContext)?.close ?? fallback;
+}
 
 // A modal sp-dialog on the native <dialog>. Escape (the dialog's cancel event), the Close
 // button and a click on the backdrop all call onClose; focus goes back to whatever had it
@@ -22,6 +44,12 @@ export function Dialog({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    if (!open) setDirty(false);
+  }, [open]);
+  const close = useGuardedClose(dirty, onClose);
+  const ctx = useMemo(() => ({ report: setDirty, close }), [close]);
 
   useEffect(() => {
     const el = ref.current;
@@ -51,22 +79,23 @@ export function Dialog({
       onCancel={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        onClose();
+        close();
       }}
       onClick={(e) => {
         if (e.target === ref.current) {
           e.stopPropagation();
-          onClose();
+          close();
         }
       }}
     >
+      <UnsavedGuard when={dirty} />
       <div className="dialog-head">
         <h2 id={titleId}>{title}</h2>
-        <button type="button" className="sp-button sp-ghost sp-square sp-push" aria-label="Close" onClick={onClose}>
+        <button type="button" className="sp-button sp-ghost sp-square sp-push" aria-label="Close" onClick={close}>
           <Icon name="x" />
         </button>
       </div>
-      {children}
+      <DirtyContext.Provider value={ctx}>{children}</DirtyContext.Provider>
     </dialog>
   );
 }

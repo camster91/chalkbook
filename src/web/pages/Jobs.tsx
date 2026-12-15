@@ -4,7 +4,7 @@ import { APP_NAME } from '../../shared/brand';
 import { api, ApiError, errorMessage } from '../api';
 import { useCompany } from '../company';
 import { Badge } from '../components/Badge';
-import { Dialog } from '../components/Dialog';
+import { Dialog, useDialogClose, useFormChanges } from '../components/Dialog';
 import { EmptyState } from '../components/EmptyState';
 import { Field } from '../components/Field';
 import { Icon } from '../components/Icon';
@@ -109,6 +109,8 @@ function Form({ job, onClose, onSaved }: { job?: Job; onClose: () => void; onSav
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
+  useFormChanges([name, clientId, status, province, address], busy);
+  const cancel = useDialogClose(onClose);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -184,7 +186,7 @@ function Form({ job, onClose, onSaved }: { job?: Job; onClose: () => void; onSav
         </Notice>
       )}
       <div className="sp-row">
-        <button type="button" className="sp-button sp-secondary sp-push" onClick={onClose}>
+        <button type="button" className="sp-button sp-secondary sp-push" onClick={cancel}>
           Cancel
         </button>
         <button type="submit" className="sp-button" aria-busy={busy} disabled={busy || none}>

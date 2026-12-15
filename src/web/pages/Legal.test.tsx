@@ -35,6 +35,18 @@ describe('Privacy and Terms', () => {
     expect(document.body.textContent).not.toMatch(/hosted in Canada|Chalkbook/);
   });
 
+  it('Privacy Questions: with no email set, points to the Help link; with only a support email, uses it', async () => {
+    mockApi({ '/api/public-info': () => json(200, { supportEmail: null, privacyContactEmail: null }) });
+    renderAt('/privacy');
+    await waitFor(() => expect(screen.getByText(/Use the Help link in the app/)).toBeTruthy());
+    expect(document.body.textContent).not.toMatch(/contact the person who runs/);
+    cleanup();
+    mockApi({ '/api/public-info': () => json(200, { supportEmail: 'help@example.test', privacyContactEmail: null }) });
+    renderAt('/privacy');
+    await waitFor(() => expect(screen.getAllByRole('link', { name: 'help@example.test' }).length).toBeGreaterThan(0));
+    expect(screen.queryByText(/Use the Help link in the app/)).toBeNull();
+  });
+
   it('Privacy says what the backup email holds, and names Google sign-in, Turnstile and Admin usage', () => {
     mockApi({ '/api/public-info': () => json(200, INFO) });
     renderAt('/privacy');
