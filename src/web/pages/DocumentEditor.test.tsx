@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CompanyContext } from '../company';
 import { DocumentEditor } from './DocumentEditor';
@@ -251,5 +251,41 @@ describe('DocumentView', () => {
     await waitFor(() => expect(screen.getByText(/was not found/)).toBeTruthy());
     expect(screen.getByRole('link', { name: 'Back to invoices' }).getAttribute('href')).toBe('/invoices');
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+});
+
+describe('moving from one invoice to another', () => {
+  it('drops the first invoice’s notices; Restore it never acts on another invoice', async () => {
+    const pay = { id: 'p1', amountCents: 20000, paidDate: '2026-12-11', method: 'etransfer', fromDeposit: false, enteredBy: 'user', confirmedAt: 'x' };
+    const a = { ...doc, id: 'dA', number: 'INV-0001', status: 'partial', displayStatus: 'Part paid', paidCents: 20000, payments: [pay] };
+    const b = { ...doc, id: 'dB', number: 'INV-0002', status: 'sent', displayStatus: 'Pending', payments: [] };
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      if (method !== 'GET') posted.push({ url, method, body: undefined });
+      if (url === '/api/payments/p1' && method === 'DELETE') return json(200, { ok: true });
+      if (url === '/api/documents/dA') return json(200, a);
+      if (url === '/api/documents/dB') return json(200, b);
+      return json(200, []);
+    }));
+    function Go() {
+      const navigate = useNavigate();
+      return <button type="button" onClick={() => navigate('/invoices/dB')}>Go to B</button>;
+    }
+    render(
+      <MemoryRouter initialEntries={['/invoices/dA']}>
+        <Go />
+        <Routes>
+          <Route path="/invoices/:id" element={<DocumentView />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove payment' }));
+    await waitFor(() => expect(screen.getByText(/payment was removed/)).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Go to B' }));
+    // While B loads and after, nothing of A is on screen.
+    expect(screen.queryByText(/INV-0001/)).toBeNull();
+    await waitFor(() => expect(screen.getByRole('heading', { name: /INV-0002/ })).toBeTruthy());
+    expect(screen.queryByText(/payment was removed/)).toBeNull();
   });
 });

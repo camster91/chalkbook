@@ -25,8 +25,14 @@ const kindWord = (d: Doc) => (d.kind === 'invoice' ? 'Invoice' : 'Quote');
 
 // One quote or invoice. A draft can be edited; once sent an invoice is read-only, and the only
 // changes are payments and Void (which needs zero payments).
+// Keyed on the id, so moving to another invoice (search, notifications, Turn into invoice) starts
+// fresh: no notice, dialog or Restore button carries over from the last one.
 export function DocumentView() {
   const { id = '' } = useParams();
+  return <DocumentPage key={id} id={id} />;
+}
+
+function DocumentPage({ id }: { id: string }) {
   const navigate = useNavigate();
   const toast = useToast();
   const res = useLoad<Doc>(`/api/documents/${encodeURIComponent(id)}`);
@@ -45,7 +51,7 @@ export function DocumentView() {
     );
   }
   if (res.error) return <Problem text={res.error} retry={res.retry} />;
-  if (!d) return <div className="sp-skeleton" style={{ height: 200 }} aria-label="Loading" />;
+  if (!d || d.id !== id) return <div className="sp-skeleton" style={{ height: 200 }} aria-label="Loading" />;
 
   const link = `${window.location.origin}/d/${d.publicToken}`;
   const isInvoice = d.kind === 'invoice';

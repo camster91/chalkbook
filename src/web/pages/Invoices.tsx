@@ -85,6 +85,8 @@ export function Invoices({ compose }: { compose?: boolean }) {
   const tab: Tab = params.get('tab') === 'quotes' ? 'quotes' : params.get('tab') === 'deposits' ? 'deposits' : 'invoices';
   const [editor, setEditor] = useState<'invoice' | 'quote' | null>(compose ? (params.get('kind') === 'quote' ? 'quote' : 'invoice') : null);
   useTitle(TABS.find(([t]) => t === tab)![1], APP_NAME);
+  // Bumped on every save in the editor, so the list below loads again and shows the new row.
+  const [saves, setSaves] = useState(0);
 
   const closeEditor = () => {
     setEditor(null);
@@ -111,9 +113,9 @@ export function Invoices({ compose }: { compose?: boolean }) {
       </div>
       <Tabs tabs={TABS} value={tab} label="Invoices, quotes or deposits" onChange={(t) => setParams(t === 'invoices' ? {} : { tab: t }, { replace: true })} />
       <div id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`} className="panel">
-        {tab === 'deposits' ? <Deposits /> : <Register key={tab} tab={tab} onNew={() => setEditor(tab === 'quotes' ? 'quote' : 'invoice')} />}
+        {tab === 'deposits' ? <Deposits /> : <Register key={tab} tab={tab} saves={saves} onNew={() => setEditor(tab === 'quotes' ? 'quote' : 'invoice')} />}
       </div>
-      <DocumentEditor open={editor !== null} kind={editor ?? 'invoice'} onClose={closeEditor} />
+      <DocumentEditor open={editor !== null} kind={editor ?? 'invoice'} onClose={closeEditor} onSaved={() => setSaves((n) => n + 1)} />
     </>
   );
 }
@@ -130,7 +132,7 @@ function SortHead({ k, label, num, sort, onSort }: { k: SortKey; label: string; 
   );
 }
 
-function Register({ tab, onNew }: { tab: 'invoices' | 'quotes'; onNew: () => void }) {
+function Register({ tab, saves, onNew }: { tab: 'invoices' | 'quotes'; saves: number; onNew: () => void }) {
   const [text, setText] = useState('');
   const q = useDebounced(text.trim());
   const [show, setShow] = useState('all');
@@ -148,6 +150,10 @@ function Register({ tab, onNew }: { tab: 'invoices' | 'quotes'; onNew: () => voi
     return `/api/documents?${p}`;
   }, [kind, q, sort]);
   const docs = useLoad<Doc[]>(path);
+  const { retry } = docs;
+  useEffect(() => {
+    if (saves > 0) retry();
+  }, [saves, retry]);
 
   // Status comes from the server (displayStatus); Show only chooses which rows to show.
   const statuses = SHOW[tab].find(([v]) => v === show)?.[2] ?? null;

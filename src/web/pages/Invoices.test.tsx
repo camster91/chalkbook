@@ -69,3 +69,31 @@ describe('Invoices', () => {
     expect(screen.getByRole('columnheader', { name: /Amount/ }).getAttribute('aria-sort')).toBe('descending');
   });
 });
+
+describe('a new invoice made from the register', () => {
+  it('shows up in the list after Save draft, with no page reload', async () => {
+    const made = row('0005', 'Elm Bakery', 'Draft', 11300, '2027-01-09');
+    let rows = [...ROWS];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const u = new URL(url, 'http://x');
+      const method = init?.method ?? 'GET';
+      if (u.pathname === '/api/contacts') return json([{ id: 'c1', name: 'Elm Bakery', type: 'client', province: 'ON', country: 'CA' }]);
+      if (u.pathname === '/api/documents/preview') return json({ taxLabel: 'HST', taxBp: 1300, subtotalCents: 10000, taxCents: 1300, totalCents: 11300 });
+      if (u.pathname === '/api/documents' && method === 'POST') {
+        rows = [...rows, made];
+        return new Response(JSON.stringify({ ...made, lines: [], payments: [] }), { status: 201, headers: { 'content-type': 'application/json' } });
+      }
+      if (u.pathname === '/api/documents') return json(rows);
+      return json([]);
+    }));
+    render(<MemoryRouter initialEntries={['/invoices']}><Invoices /></MemoryRouter>);
+    await waitFor(() => expect(clientsInTable()).toHaveLength(4));
+    fireEvent.click(screen.getAllByRole('button', { name: 'New invoice' })[0]);
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Elm Bakery' })).toBeTruthy());
+    fireEvent.change(screen.getByLabelText('Client'), { target: { value: 'c1' } });
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Shelves' } });
+    fireEvent.change(screen.getByLabelText('Unit price'), { target: { value: '100' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(clientsInTable()).toContain('Elm Bakery'));
+  });
+});

@@ -109,3 +109,54 @@ describe('Snap receipt on a phone', () => {
     expect(screen.getByRole('checkbox', { name: /my own money/ })).toBeTruthy();
   });
 });
+
+describe('reopening an expense after an edit', () => {
+  it('shows the saved values, so saving again never undoes the edit', async () => {
+    let server = { ...expense, flags: [] as string[], confirmedAt: 'x' };
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      const path = url.split('?')[0];
+      if (path === '/api/expenses' && method === 'GET') return json(200, [server]);
+      if (path === '/api/expenses/e1' && method === 'PATCH') {
+        server = { ...server, ...JSON.parse(String(init!.body)) };
+        return json(200, server);
+      }
+      if (path === '/api/expenses/e1') return json(200, server);
+      return json(200, []);
+    }));
+    render(
+      <MemoryRouter initialEntries={['/expenses']}>
+        <Routes>
+          <Route path="/expenses" element={<Expenses />} />
+          <Route path="/expenses/:id" element={<Expenses />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /Home Depot/ }));
+    const total = () => screen.getByLabelText('Total paid (CAD)') as HTMLInputElement;
+    await waitFor(() => expect(total().value).toBe('452.00'));
+    fireEvent.change(total(), { target: { value: '99.00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save expense' }));
+    await waitFor(() => expect(server.totalCents).toBe(9900));
+    await waitFor(() => expect(screen.queryByLabelText('Total paid (CAD)')).toBeNull());
+    fireEvent.click(await screen.findByRole('button', { name: /Home Depot/ }));
+    await waitFor(() => expect(screen.queryByLabelText('Total paid (CAD)')).not.toBeNull());
+    expect(total().value).toBe('99.00');
+  });
+});
+
+describe('changing the month', () => {
+  it('never shows the last month’s rows and totals under the new month while it loads', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.startsWith('/api/expenses?from=2026-11-01')) return new Promise<Response>(() => {});
+      if (url.startsWith('/api/expenses?')) return json(200, [expense]);
+      return json(200, []);
+    }));
+    renderIt();
+    fireEvent.change(await screen.findByLabelText('Month'), { target: { value: '2026-12' } });
+    await waitFor(() => expect(screen.getByText('Home Depot')).toBeTruthy());
+    fireEvent.change(screen.getByLabelText('Month'), { target: { value: '2026-11' } });
+    expect(screen.queryByText('Home Depot')).toBeNull();
+    expect(screen.queryByText('$452.00')).toBeNull();
+  });
+});

@@ -86,6 +86,7 @@ function ExpenseList() {
   const onSaved = () => {
     toast('Expense saved.');
     list.retry();
+    opened.retry();
   };
   const onRemoved = (e: Expense) => {
     setRemoved(e);
