@@ -108,13 +108,13 @@ describe('HST summary', () => {
     expect(await j(await hst(cookie))).toMatchObject({ itcCents: 1500 });
   });
 
-  it('a company that is not registered gets zeros even with sales and expenses', async () => {
+  it('a company that is not registered sees its sales, but no tax and nothing claimed back', async () => {
     const { cookie } = await signUp({ gstRegistered: false });
     const client = await newClient(cookie);
     await sentInvoice(cookie, client.id, { issueDate: '2026-06-05' });
     await expense(cookie);
     expect(await j(await hst(cookie))).toMatchObject({
-      salesCents: 0, taxCollectedCents: 0, itcCents: 0, netCents: 0, unconfirmedCount: 0, supported: true, reason: null,
+      salesCents: 10000, taxCollectedCents: 0, itcCents: 0, netCents: 0, unconfirmedCount: 0, supported: true, reason: null,
     });
   });
 
