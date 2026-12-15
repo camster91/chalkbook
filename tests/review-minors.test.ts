@@ -7,6 +7,8 @@ import { deleteContact } from '../src/worker/services/contacts';
 import { attachReceipt, updateExpense } from '../src/worker/services/expenses';
 import { deleteJob } from '../src/worker/services/jobs';
 import { claimableFrom, costsBetween } from '../src/worker/services/income';
+import { listNotifications } from '../src/worker/services/notifications';
+import { setSetting } from '../src/worker/settings';
 import { companyDb } from '../src/worker/tenant';
 import { api, get, post, resetAuthState, signUp } from './helpers';
 import { j, line, newClient, newDoc, newJob, pay, sentInvoice } from './doc-helpers';
@@ -172,5 +174,29 @@ describe('M13: errors are JSON with the same shape on every route', () => {
     expect(await j(await api('/api/jobs', post({ name: '' }, cookie)))).toMatchObject({ error: 'invalid_input', field: 'name' });
     const imp = await api('/api/contacts/import', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: '{"csv": 5}' });
     expect(await j(imp)).toMatchObject({ error: 'invalid_input', field: 'csv' });
+  });
+});
+
+describe('M16: the notifications bell', () => {
+  it('marking notifications seen does not use up the write limit', async () => {
+    const { cookie } = await signUp();
+    await setSetting(env.DB, 'write_limit_per_hour', '1');
+    for (let i = 0; i < 3; i++) expect((await api('/api/notifications/seen', post({}, cookie))).status).toBe(200);
+    expect((await api('/api/contacts', post({ name: 'Ann' }, cookie))).status).toBe(201);
+  });
+
+  it('a dated item is compared with the local date of the last look, not the UTC timestamp', async () => {
+    const { cookie, companyId } = await signUp();
+    const client = await newClient(cookie);
+    await sentInvoice(cookie, client.id, { issueDate: '2026-11-14', dueDate: '2026-12-14' });
+    const company = (await loadCompany(env.DB, companyId))!;
+    // Toronto: looked at 22:00 on Dec 14 (03:00 UTC on Dec 15). Now it is 01:00 on Dec 15 and the
+    // invoice has just become overdue (dated Dec 15): that is new since the look.
+    const r = await listNotifications(companyDb(env.DB, companyId), company, '2026-12-15T03:00:00.000Z', new Date('2026-12-15T06:00:00Z'));
+    expect(r.items.map((i) => i.kind)).toContain('overdue_invoice');
+    expect(r.unseen).toBe(true);
+    // Looked again at 02:00 local on Dec 15: seen.
+    const again = await listNotifications(companyDb(env.DB, companyId), company, '2026-12-15T07:00:00.000Z', new Date('2026-12-15T08:00:00Z'));
+    expect(again.unseen).toBe(false);
   });
 });

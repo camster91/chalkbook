@@ -3,9 +3,10 @@
 // - one for AI entries waiting for a person's OK (at: the newest of them)
 // - one when the small supplier figure is near or over (at: chargeFrom, or today when near)
 // - one per expense that needs the seller's GST/HST number (at: when the expense was entered)
-// `at` is a YYYY-MM-DD date or an ISO timestamp; both compare correctly as strings against
-// users.notifications_seen_at. `unseen` is true when an item is later than that (or there are
-// items and it was never set). Links are app paths.
+// `at` is a YYYY-MM-DD date (in the company's local date) or an ISO timestamp. users.
+// notifications_seen_at is a UTC timestamp: a timestamp item is compared with it as is, a dated
+// item with its local date in the company's time zone. `unseen` is true when an item is later
+// than that (or there are items and it was never set). Links are app paths.
 import type { CompanyRow } from '../company';
 import { formatCents, humanDate } from '../format';
 import { receiptFlags } from '../tax/itc';
@@ -100,7 +101,9 @@ export async function listNotifications(
   }
 
   items.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
-  const unseen = items.length > 0 && (seenAt === null || items.some((i) => i.at > seenAt));
+  const seenDay = seenAt === null ? null : companyToday(company, new Date(seenAt));
+  const later = (i: Notification) => (i.at.length === 10 ? i.at > seenDay! : i.at > seenAt!);
+  const unseen = items.length > 0 && (seenAt === null || items.some(later));
   return { items, unseen };
 }
 
