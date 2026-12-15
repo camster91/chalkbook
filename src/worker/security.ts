@@ -65,3 +65,15 @@ export const htmlHeaders = createMiddleware(async (c, next) => {
   c.res = undefined;
   c.res = res;
 });
+
+// Worker responses that are data, not pages (the JSON API, OAuth endpoints and metadata, MCP):
+// never sniffed as another type, and never cached unless the route chose its own Cache-Control.
+const DATA_PATHS = ['/api/', '/.well-known/', '/mcp', '/token', '/register'];
+export function withDataHeaders(path: string, res: Response): Response {
+  if (res.status === 101 || !DATA_PATHS.some((p) => path === p || path.startsWith(p))) return res;
+  if (res.headers.get('x-content-type-options') && res.headers.get('cache-control')) return res;
+  const out = new Response(res.body, res);
+  out.headers.set('X-Content-Type-Options', 'nosniff');
+  if (!out.headers.get('cache-control')) out.headers.set('Cache-Control', 'no-store');
+  return out;
+}

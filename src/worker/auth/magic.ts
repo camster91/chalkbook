@@ -79,12 +79,17 @@ export async function requestLink(env: Env, email: string, ip: string, origin: s
 // True when the token exists, is unused and is not expired. Does not consume it, so a mail
 // scanner opening the link cannot burn it.
 export async function isLinkValid(db: D1Database, token: string): Promise<boolean> {
-  if (!/^[0-9a-f]{64}$/.test(token)) return false;
+  return (await linkEmail(db, token)) !== null;
+}
+
+/** The email a still-usable link was sent to, or null. Does not use the link up. */
+export async function linkEmail(db: D1Database, token: string): Promise<string | null> {
+  if (!/^[0-9a-f]{64}$/.test(token)) return null;
   const row = await db
-    .prepare(`SELECT 1 AS ok FROM login_tokens WHERE token_hash = ?1 AND used_at IS NULL AND expires_at > ?2`)
+    .prepare(`SELECT email FROM login_tokens WHERE token_hash = ?1 AND used_at IS NULL AND expires_at > ?2`)
     .bind(await sha256Hex(token), new Date().toISOString())
-    .first();
-  return row !== null;
+    .first<{ email: string }>();
+  return row?.email ?? null;
 }
 
 // Consumes the token (single use, not expired) and returns the user id, creating the user on

@@ -286,9 +286,13 @@ const browser = await chromium.launch({ executablePath: CHROME });
 try {
   await waitForServer();
   const status = async (path) => (await fetch(BASE + path)).status;
-  if ((await status('/api/me')) !== 401) fail('/api/me should be 401 when signed out');
+  const signedOut = await (await fetch(`${BASE}/api/me`)).json();
+  if (signedOut.signedIn !== false) fail('/api/me should say signedIn: false when signed out');
+  if ((await status('/api/company')) !== 401) fail('/api/company should be 401 when signed out');
+  if ((await status('/favicon.ico')) !== 200) fail('/favicon.ico should exist');
+  if ((await status('/nope.png')) !== 404) fail('/nope.png should be 404');
   if ((await status('/')) !== 200) fail('/ should be 200');
-  step('worker started; /api/me 401, / 200');
+  step('worker started; signed-out /api/me says so (no 401), /api/company 401, favicon 200, /nope.png 404, / 200');
 
   const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] });
   const page = await context.newPage();

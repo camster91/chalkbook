@@ -3,7 +3,7 @@ import { APP_NAME } from '../../shared/brand';
 import { api, ApiError, errorMessage } from '../api';
 import { Field } from '../components/Field';
 import { Icon } from '../components/Icon';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { Notice } from '../components/Notice';
 import { usePublicInfo } from '../publicInfo';
 
@@ -50,6 +50,8 @@ const MESSAGES: Record<string, string> = {
 
 // Sign in with an emailed link, or with Google when the admin has set it up.
 export function SignIn() {
+  const [params] = useSearchParams();
+  const deleted = params.get('deleted') === '1';
   const [options, setOptions] = useState<Options | null>(null);
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
@@ -146,6 +148,11 @@ export function SignIn() {
           </div>
         ) : (
           <>
+            {deleted && (
+              <div style={{ marginBottom: 14 }}>
+                <Notice tone="positive">Your account and everything in it were deleted.</Notice>
+              </div>
+            )}
             <h1 className="sp-heading">Sign in to {APP_NAME}</h1>
             <p className="sp-muted" style={{ marginTop: 6 }}>
               Free bookkeeping for Canadian trades and service businesses. New here? Signing in creates your account.

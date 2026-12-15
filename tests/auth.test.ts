@@ -31,6 +31,9 @@ describe('sign-in link', () => {
       expect(html).toContain(APP_NAME);
       expect(html).toContain(`value="${token}"`);
       expect(html).not.toMatch(/https?:\/\//);
+      // Styled like the app, and says who is signing in.
+      expect(html).toContain('Press the button to finish signing in as a@b.ca');
+      expect(html).toMatch(/<style>/);
     }
     const r1 = await verifyPost(token);
     expect(r1.status).toBe(302);
@@ -147,20 +150,20 @@ describe('sign-in link', () => {
     const cookie = await signInByLink('a@b.ca');
     expect((await api('/api/me', get(cookie))).status).toBe(200);
     expect((await api('/api/auth/logout', post({}, cookie))).status).toBe(200);
-    expect((await api('/api/me', get(cookie))).status).toBe(401);
+    expect(await (await api('/api/me', get(cookie))).json()).toEqual({ signedIn: false });
   });
 });
 
 describe('sessions and users', () => {
   it('no session is 401', async () => {
-    expect((await api('/api/me')).status).toBe(401);
+    expect(await (await api('/api/me')).json()).toEqual({ signedIn: false });
     expect((await api('/api/company')).status).toBe(401);
   });
 
   it('an expired session is 401', async () => {
     const { cookie } = await signUp();
     await env.DB.prepare(`UPDATE sessions SET expires_at = ?1`).bind(new Date(Date.now() - 1000).toISOString()).run();
-    expect((await api('/api/me', get(cookie))).status).toBe(401);
+    expect(await (await api('/api/me', get(cookie))).json()).toEqual({ signedIn: false });
     const n = await env.DB.prepare(`SELECT COUNT(*) AS n FROM sessions`).first<{ n: number }>();
     expect(n!.n).toBe(0);
   });

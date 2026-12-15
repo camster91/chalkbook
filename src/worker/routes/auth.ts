@@ -5,11 +5,12 @@ import { googleRoutes } from '../auth/google';
 import { takeReturnTo } from '../auth/return-to';
 import { turnstileKeys, turnstilePasses } from '../auth/turnstile';
 import { getSetting } from '../settings';
-import { isLinkValid, normalizeEmail, requestLink, verifyLink } from '../auth/magic';
+import { linkEmail, normalizeEmail, requestLink, verifyLink } from '../auth/magic';
 import {
   clearSessionCookie,
   createSession,
   destroySession,
+  readSession,
   sessionCookieValue,
   setSessionCookie,
   type AppEnv,
@@ -42,15 +43,25 @@ authRoutes.get('/options', async (c) => {
 const esc = (v: string) =>
   v.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
 
+// The app's look in a few lines (the page is served before the app loads): its green, a card,
+// a large button. Fixed CSS, no user text.
+const STYLE =
+  `<style>body{font-family:system-ui,sans-serif;background:#f7f8f4;color:#132e29;margin:0;padding:4rem 1rem}` +
+  `.card{max-width:26rem;margin:0 auto;background:#fff;border-radius:22px;padding:2rem;box-shadow:0 8px 30px rgba(0,0,0,.06)}` +
+  `.logo{font-weight:700;font-size:1.25rem;color:#006b53;margin:0 0 1rem}h1{font-size:1.4rem;margin:0 0 .5rem}p{line-height:1.6}` +
+  `button,.btn{display:inline-block;min-height:44px;padding:0 1.5rem;font-size:1rem;border:0;border-radius:12px;background:#006b53;` +
+  `color:#fff;font-weight:600;cursor:pointer;text-decoration:none;line-height:44px}` +
+  `@media (prefers-color-scheme:dark){body{background:#132e29;color:#f7f8f4}.card{background:#1e352e}.logo{color:#8fd3b9}}</style>`;
+
 function page(title: string, body: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
-    `<title>${esc(title)}</title></head><body style="font-family:system-ui,sans-serif;max-width:28rem;margin:4rem auto;padding:0 1rem">` +
-    `<h1>${esc(APP_NAME)}</h1>${body}</body></html>`;
+    `<title>${esc(title)} · ${esc(APP_NAME)}</title>${STYLE}</head><body><div class="card">` +
+    `<p class="logo">${esc(APP_NAME.toLowerCase())}</p><h1>${esc(title)}</h1>${body}</div></body></html>`;
 }
 
 const BAD_LINK = page(
   'Link not valid',
-  `<p>This sign-in link is not valid. It may have expired or already been used.</p><p><a href="/signin">Get a new link</a></p>`,
+  `<p>This sign-in link is not valid. It may have expired or already been used.</p><p><a class="btn" href="/signin">Get a new link</a></p>`,
 );
 
 const PAGE_HEADERS = {
@@ -63,14 +74,16 @@ const PAGE_HEADERS = {
 // scanner that fetches the link cannot burn it.
 authRoutes.get('/verify', async (c) => {
   const token = c.req.query('token') ?? '';
-  if (!(await isLinkValid(c.env.DB, token))) {
+  const email = await linkEmail(c.env.DB, token);
+  if (!email) {
     return c.html(BAD_LINK, 400, PAGE_HEADERS);
   }
   return c.html(
     page(
       'Sign in',
-      `<form method="post" action="/api/auth/verify"><input type="hidden" name="token" value="${esc(token)}">` +
-        `<button type="submit" style="min-height:44px;padding:0 1.5rem;font-size:1rem">Sign in</button></form>`,
+      `<p>Press the button to finish signing in as ${esc(email)}.</p>` +
+        `<form method="post" action="/api/auth/verify"><input type="hidden" name="token" value="${esc(token)}">` +
+        `<button type="submit">Sign in</button></form>`,
     ),
     200,
     PAGE_HEADERS,
@@ -101,10 +114,14 @@ authRoutes.post('/logout', async (c) => {
   return c.json({ ok: true });
 });
 
-// Behind requireUser.
+// GET /api/me, mounted before requireUser: signed out is a plain answer, not a 401, so the
+// browser logs no error on every signed-out visit. Every other /api path still needs a session.
 export const meRoutes = new Hono<AppEnv>();
 
-meRoutes.get('/me', (c) => {
-  const { id, email, companyId, isAdmin } = c.var.user;
-  return c.json({ id, email, companyId, isAdmin });
+meRoutes.get('/me', async (c) => {
+  const raw = sessionCookieValue(c);
+  const user = raw ? await readSession(c.env.DB, raw) : null;
+  if (!user) return c.json({ signedIn: false });
+  const { id, email, companyId, isAdmin } = user;
+  return c.json({ signedIn: true, id, email, companyId, isAdmin });
 });

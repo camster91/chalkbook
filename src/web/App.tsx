@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, Outlet, Route, Routes, useLocation, useNavigate, useOutletContext } from 'react-router';
 import { APP_NAME } from '../shared/brand';
 import { api, ApiError, setNavigator } from './api';
@@ -11,25 +11,29 @@ import { SearchDialog } from './components/SearchDialog';
 import { Sidebar } from './components/Sidebar';
 import { ToastProvider } from './components/Toast';
 import { Topbar } from './components/Topbar';
-import { NotFound } from './pages/NotFound';
-import { Overview } from './pages/Overview';
-import { DocumentView } from './pages/DocumentView';
-import { Expenses } from './pages/Expenses';
-import { Invoices } from './pages/Invoices';
-import { Admin } from './pages/Admin';
-import { ClientDetail } from './pages/ClientDetail';
-import { Clients } from './pages/Clients';
-import { JobDetail } from './pages/JobDetail';
-import { Jobs } from './pages/Jobs';
-import { Reports } from './pages/Reports';
-import { Settings } from './pages/Settings';
-import { ToConfirm } from './pages/ToConfirm';
+// The signed-in screens load in their own bundle, so sign-in and the legal pages stay small.
+const named = <K extends string>(load: () => Promise<Record<K, React.ComponentType<never>>>, name: K) =>
+  lazy(async () => ({ default: (await load())[name] as React.ComponentType }));
+const NotFound = named(() => import('./pages/NotFound'), 'NotFound');
+const Overview = named(() => import('./pages/Overview'), 'Overview') as unknown as React.ComponentType<{ companyName: string }>;
+const DocumentView = named(() => import('./pages/DocumentView'), 'DocumentView');
+const Expenses = named(() => import('./pages/Expenses'), 'Expenses');
+const Invoices = named(() => import('./pages/Invoices'), 'Invoices') as unknown as React.ComponentType<{ compose?: boolean }>;
+const Admin = named(() => import('./pages/Admin'), 'Admin');
+const ClientDetail = named(() => import('./pages/ClientDetail'), 'ClientDetail');
+const Clients = named(() => import('./pages/Clients'), 'Clients');
+const JobDetail = named(() => import('./pages/JobDetail'), 'JobDetail');
+const Jobs = named(() => import('./pages/Jobs'), 'Jobs');
+const Reports = named(() => import('./pages/Reports'), 'Reports');
+const Settings = named(() => import('./pages/Settings'), 'Settings');
+const ToConfirm = named(() => import('./pages/ToConfirm'), 'ToConfirm');
 import { SignIn } from './pages/SignIn';
 import { Privacy } from './pages/Privacy';
 import { Terms } from './pages/Terms';
 import { Setup } from './pages/Setup';
 
 interface Me {
+  signedIn: boolean;
   id: string;
   email: string;
   companyId: string | null;
@@ -55,6 +59,10 @@ function Shell() {
     (async () => {
       const u = await api<Me>('/api/me');
       if (gone) return;
+      if (!u.signedIn) {
+        navigate('/signin', { replace: true });
+        return;
+      }
       if (!u.companyId) {
         navigate('/setup', { replace: true });
         return;
@@ -155,7 +163,9 @@ function Shell() {
             onProfile={() => setOpen('account')}
           />
           <main className="wrap" id="main">
-            <Outlet context={{ companyName }} />
+            <Suspense fallback={<div className="sp-skeleton" style={{ height: 200 }} aria-label="Loading" />}>
+              <Outlet context={{ companyName }} />
+            </Suspense>
           </main>
         </div>
         <SearchDialog open={open === 'search'} onClose={close} />

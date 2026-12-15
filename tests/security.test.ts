@@ -64,6 +64,14 @@ describe('Origin exemptions', () => {
     expect(ORIGIN_EXEMPT_PATHS.some((p) => p.startsWith('/api'))).toBe(false);
   });
 
+  it('a missing static file reaches the worker (which answers 404 for file-like paths, the app otherwise)', () => {
+    expect(wranglerConfig).toMatch(/"not_found_handling":\s*"none"/);
+  });
+
+  it('hashed build files are cached for a year; the favicon exists', () => {
+    expect(headersFile).toMatch(/\/assets\/\*\s*\n\s*Cache-Control: public, max-age=31536000, immutable/);
+  });
+
   it('the worker runs first for the upload page and the OAuth routes', () => {
     for (const p of ['"/u/*"', '"/authorize"', '"/token"', '"/register"', '"/.well-known/*"', '"/mcp"']) {
       expect(wranglerConfig, p).toContain(p);
@@ -111,7 +119,8 @@ describe('SPA pages and static assets', () => {
   });
 
   it('src/web/public/_headers has exactly the same values as the middleware', () => {
-    const lines = headersFile.split('\n').map((l) => l.trim()).filter(Boolean);
+    // The first block (/*) holds the page headers; later blocks are cache rules for other paths.
+    const lines = headersFile.split('\n\n')[0].split('\n').map((l) => l.trim()).filter(Boolean);
     expect(lines[0]).toBe('/*');
     const found = Object.fromEntries(lines.slice(1).map((l) => [l.slice(0, l.indexOf(':')), l.slice(l.indexOf(':') + 1).trim()]));
     expect(found).toEqual(HTML_SECURITY_HEADERS);

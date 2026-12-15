@@ -19,15 +19,21 @@ afterEach(() => {
 
 describe('App routes', () => {
   it('a signed-out visit goes to the sign-in page', async () => {
-    mockApi({ '/api/me': () => json(401, { error: 'unauthorized' }), '/api/auth/options': () => json(200, { google: false }) });
+    mockApi({ '/api/me': () => json(200, { signedIn: false }), '/api/auth/options': () => json(200, { google: false }) });
     renderAt('/');
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Sign in to Sprig' })).toBeTruthy());
     expect(screen.queryByRole('button', { name: 'Sign in with Google' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Sign in with Google' })).toBeNull();
   });
 
+  it('after deleting the account, sign-in says so', async () => {
+    mockApi({ '/api/me': () => json(200, { signedIn: false }), '/api/auth/options': () => json(200, { google: false }) });
+    renderAt('/signin?deleted=1');
+    await waitFor(() => expect(screen.getByText('Your account and everything in it were deleted.')).toBeTruthy());
+  });
+
   it('a signed-in person with no company goes to setup', async () => {
-    mockApi({ '/api/me': () => json(200, { id: 'u', email: 'a@b.ca', companyId: null, isAdmin: false }) });
+    mockApi({ '/api/me': () => json(200, { signedIn: true, id: 'u', email: 'a@b.ca', companyId: null, isAdmin: false }) });
     renderAt('/');
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Set up your business' })).toBeTruthy());
   });
@@ -40,7 +46,7 @@ describe('App routes', () => {
 
   it('an unknown page inside the app shows Page not found; Task 12 pages show their title', async () => {
     mockApi({
-      '/api/me': () => json(200, { id: 'u', email: 'a@b.ca', companyId: 'c', isAdmin: false }),
+      '/api/me': () => json(200, { signedIn: true, id: 'u', email: 'a@b.ca', companyId: 'c', isAdmin: false }),
       '/api/company': () => json(200, { name: 'Maple Plumbing' }),
       '/api/notifications': () => json(200, { items: [], unseen: false }),
     });
@@ -57,7 +63,7 @@ describe('App routes', () => {
 
   it('Admin is only for admins: no menu entry and no page for anyone else', async () => {
     mockApi({
-      '/api/me': () => json(200, { id: 'u', email: 'a@b.ca', companyId: 'c', isAdmin: false }),
+      '/api/me': () => json(200, { signedIn: true, id: 'u', email: 'a@b.ca', companyId: 'c', isAdmin: false }),
       '/api/company': () => json(200, { name: 'Maple Plumbing' }),
       '/api/notifications': () => json(200, { items: [], unseen: false }),
     });

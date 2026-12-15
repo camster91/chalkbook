@@ -6,6 +6,7 @@ import type { Env } from './env';
 import { oauthOptions } from './mcp/oauth';
 import { mcpApiHandler } from './mcp/server';
 import { purgeRemovedReceipts } from './purge';
+import { withDataHeaders } from './security';
 
 // The Worker entry. It must export nothing but the default handler: every named export of this
 // module is taken as an entrypoint, and the runtime refuses to start on one that is not a handler
@@ -27,8 +28,14 @@ function providerFor(origin: string): OAuthProvider<Env> {
 }
 
 export default {
-  fetch(request, env, ctx) {
-    return providerFor(new URL(request.url).origin).fetch(request, env, ctx);
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    // Some clients look for the protected resource metadata at the root path; it describes /mcp.
+    if (url.pathname === '/.well-known/oauth-protected-resource') {
+      url.pathname = '/.well-known/oauth-protected-resource/mcp';
+      request = new Request(url, request) as typeof request;
+    }
+    return withDataHeaders(url.pathname, await providerFor(url.origin).fetch(request, env, ctx));
   },
   async scheduled(controller, env, ctx) {
     if (controller.cron === CRON_BACKUP) ctx.waitUntil(sendMonthlyBackups(env));

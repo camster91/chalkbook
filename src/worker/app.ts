@@ -44,11 +44,13 @@ app.route('/u', uploadRoutes);
 // The OAuth consent page for connecting an AI app (/authorize). Needs a signed-in session.
 app.route('/', oauthRoutes);
 
-// Everything below needs a signed-in user (and a company, except /api/company and /api/me).
+// Signed in or not (see routes/auth.ts).
+app.route('/api', meRoutes);
+
+// Everything below needs a signed-in user (and a company, except /api/company).
 app.use('/api/*', requireUser);
 // After the Origin check (above) and sign-in; sign-in routes are mounted earlier and never counted.
 app.use('/api/*', limitWrites);
-app.route('/api', meRoutes);
 app.route('/api', companyRoutes);
 app.route('/api/contacts', contactRoutes);
 app.route('/api/jobs', jobRoutes);
@@ -65,8 +67,12 @@ app.route('/api/history', historyRoutes);
 app.route('/api', accountRoutes);
 app.route('/api/connections', connectionRoutes);
 
-// Unknown /api paths are JSON 404s; anything else is the React single-page app.
+// Unknown /api paths are JSON 404s, and so is a missing file (a path whose last part has an
+// extension, like /favicon.png): a browser asking for an icon or script must not get the app's
+// HTML. Anything else is a screen of the React single-page app.
 app.notFound((c) => {
-  if (new URL(c.req.url).pathname.startsWith('/api/')) return c.json({ error: 'not_found' }, 404);
-  return c.env.ASSETS.fetch(c.req.raw);
+  const path = new URL(c.req.url).pathname;
+  if (path.startsWith('/api/')) return c.json({ error: 'not_found' }, 404);
+  if (/\.[a-z0-9]+$/i.test(path.split('/').pop() ?? '')) return c.text('Not found', 404);
+  return c.env.ASSETS.fetch(new Request(new URL('/', c.req.url), c.req.raw));
 });
