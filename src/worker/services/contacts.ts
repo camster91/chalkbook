@@ -46,12 +46,11 @@ const IMPORT_BATCH = 50;
 
 type Fields = Omit<ContactRow, 'id' | 'created_at'>;
 
-// Keys that look like a social insurance number are refused outright.
+// Keys that look like a social insurance number are refused outright. Case, spaces, dashes and
+// underscores are ignored: sin, SIN-Number, sin_number, ssn, social_insurance_number, ...
+const SIN_KEYS = new Set(['sin', 'sinnumber', 'ssn', 'socialinsurancenumber']);
 function hasSin(b: Record<string, unknown>): boolean {
-  return Object.keys(b).some((k) => {
-    const n = k.toLowerCase().replace(/[^a-z]/g, '');
-    return n === 'sin' || n === 'socialinsurancenumber';
-  });
+  return Object.keys(b).some((k) => SIN_KEYS.has(k.toLowerCase().replace(/[^a-z]/g, '')));
 }
 
 // null clears; undefined means "not in the body".

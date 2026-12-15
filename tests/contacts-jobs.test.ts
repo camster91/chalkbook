@@ -95,7 +95,10 @@ describe('contacts', () => {
 
   it('a body with sin is 422 sin_not_accepted and nothing is stored', async () => {
     const { cookie } = await signUp();
-    for (const key of ['sin', 'SIN', 'Sin', 'socialInsuranceNumber', 'SocialInsuranceNumber']) {
+    for (const key of [
+      'sin', 'SIN', 'Sin', 'socialInsuranceNumber', 'SocialInsuranceNumber', 'sin_number', 'sinNumber', 'SIN-Number',
+      'ssn', 'SSN', 'social_insurance_number', 'Social Insurance Number',
+    ]) {
       const { res, body } = await newContact(cookie, { [key]: '046 454 286' });
       expect(res.status, key).toBe(422);
       expect(body.error).toBe('sin_not_accepted');

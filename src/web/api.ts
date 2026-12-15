@@ -1,6 +1,7 @@
 // The one way the web app talks to the Worker. Same-origin cookies, JSON in and out.
 // A 401 sends the person to /signin and a 409 needs_company to /setup; the call still throws so
 // the caller stops what it was doing.
+import { APP_NAME } from '../shared/brand';
 
 export class ApiError extends Error {
   constructor(
@@ -56,7 +57,7 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
 /** Plain words for an error, for a notice on screen. */
 export function errorMessage(e: unknown): string {
   if (!(e instanceof ApiError)) return 'Something went wrong. Try again.';
-  if (e.status === 0) return 'Could not reach Sprig. Check your connection and try again.';
+  if (e.status === 0) return `Could not reach ${APP_NAME}. Check your connection and try again.`;
   if (e.status === 429) return 'Too many changes in a short time. Wait a few minutes and try again.';
   return 'Something went wrong. Try again.';
 }

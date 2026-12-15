@@ -119,6 +119,18 @@ Use a real phone or browser on `https://YOUR_DOMAIN`.
 - [ ] AI connection: in Claude, add a custom connector with the address `https://YOUR_DOMAIN/mcp`, sign in, Approve. Then ask: "Add a $56.50 Home Depot receipt for materials dated today, then show my HST summary for this quarter". Expect the expense in Sprig with the "Added by AI" badge, and the summary saying 1 unconfirmed entry. Connections are tied to the address they were made on: if the domain changes, reconnect.
 - [ ] Open `https://YOUR_DOMAIN/privacy` and `/terms` signed out. On a phone, "Add to Home Screen" shows the Sprig icon and opens without the browser bar.
 
+## Before public launch
+
+Do these before anyone outside your own test companies signs up.
+
+- [ ] Fill in the "Decides" and "Backup" names in `docs/breach-plan.md`.
+- [ ] Have a lawyer read and approve the Privacy and Terms pages (`src/web/pages/Privacy.tsx`, `src/web/pages/Terms.tsx`), then remove the "draft, to be reviewed by a lawyer" notes.
+- [ ] Ask an accountant these questions and change the app if any answer is no:
+  - A deposit carries no GST/HST until it is applied to an invoice. Is that right for these businesses?
+  - Tax paid on a receipt of $100 or more with no seller GST/HST number is still counted as tax claimed back; the app only flags it (`needs_gst_number`). Should it be left out until the number is added?
+  - Sales and tax are counted by invoice date (accrual), not when the money comes in. Is that right for every company using the app?
+  - An AI app connected to a company can mark draft invoices as sent, including ones it created itself (it does not email anyone). Is that acceptable, or should only a person send invoices?
+
 ## Run a cron now
 
 The crons only run at their set times. To run one now against the live data:
