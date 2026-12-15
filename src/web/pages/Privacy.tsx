@@ -19,8 +19,8 @@ export function Privacy() {
         </li>
         <li>A history of changes to your records (what changed and when), and the AI apps you have connected.</li>
         <li>
-          For a short time, counts of sign-in requests by email and network address, to stop abuse. These are cleared within two
-          hours.
+          For a short time, counts of sign-in requests by email and network address, to stop abuse. Cloudflare also keeps
+          technical logs of requests for a short time, to run and protect the service.
         </li>
       </ul>
       <p>
