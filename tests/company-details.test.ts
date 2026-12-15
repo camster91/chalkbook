@@ -73,6 +73,16 @@ describe('time zone and books start', () => {
     expect((await api('/api/company', post({ timeZone: 5 }, cookie, 'PATCH'))).status).toBe(422);
   });
 
+  it('follows a province change when it was the old province default; a chosen zone stays', async () => {
+    const { cookie } = await createdCompany();
+    const moved = await api('/api/company', post({ province: 'BC' }, cookie, 'PATCH'));
+    expect(await j(moved)).toMatchObject({ province: 'BC', timeZone: 'America/Vancouver' });
+    // A zone sent with the province wins.
+    expect(await j(await api('/api/company', post({ province: 'AB', timeZone: 'America/Regina' }, cookie, 'PATCH')))).toMatchObject({ province: 'AB', timeZone: 'America/Regina' });
+    // A zone that is not the old province default is the owner's choice and stays.
+    expect(await j(await api('/api/company', post({ province: 'NS' }, cookie, 'PATCH')))).toMatchObject({ province: 'NS', timeZone: 'America/Regina' });
+  });
+
   it('booksStart defaults to today in the company time zone and can be set', async () => {
     const { cookie, res } = await createdCompany();
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto' }).format(new Date());

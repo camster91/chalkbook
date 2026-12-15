@@ -185,6 +185,11 @@ export async function updateCompany(
   const nextQuote = await checkNumber(db, before, 'quote', f.nextQuoteNumber);
   if (isFail(nextQuote)) return nextQuote;
   const pick = <K extends keyof CompanyRow>(v: CompanyRow[K] | undefined, old: CompanyRow[K]) => (v === undefined ? old : v);
+  // A new province moves the time zone too, unless the owner had picked a zone of their own.
+  const province = f.province ?? before.province;
+  const timeZone =
+    f.timeZone ??
+    (province !== before.province && before.time_zone === timeZoneFor(before.province) ? timeZoneFor(province) : before.time_zone);
   await db
     .prepare(
       `UPDATE companies SET name = ?2, province = ?3, gst_number = ?4, gst_registered = ?5, hst_filing = ?6,
@@ -197,7 +202,7 @@ export async function updateCompany(
     .bind(
       before.id,
       f.name ?? before.name,
-      f.province ?? before.province,
+      province,
       gstNumber,
       registered ? 1 : 0,
       f.hstFiling ?? before.hst_filing,
@@ -205,7 +210,7 @@ export async function updateCompany(
       (f.allSalesTaxable ?? before.all_sales_taxable === 1) ? 1 : 0,
       f.yearEndMonth ?? before.year_end_month,
       from,
-      f.timeZone ?? before.time_zone,
+      timeZone,
       f.booksStart ?? before.books_start,
       pick(f.addressLine1, before.address_line1),
       pick(f.addressLine2, before.address_line2),
