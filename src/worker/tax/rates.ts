@@ -28,7 +28,7 @@ interface RateRow extends TaxRate {
 const RATES: readonly RateRow[] = [
   { province: 'ON', from: '2010-07-01', label: 'HST', bp: 1300 },
   { province: 'NB', from: '2016-10-01', label: 'HST', bp: 1500 },
-  { province: 'NL', from: '2016-10-01', label: 'HST', bp: 1500 },
+  { province: 'NL', from: '2016-07-01', label: 'HST', bp: 1500 },
   { province: 'PE', from: '2016-10-01', label: 'HST', bp: 1500 },
   { province: 'NS', from: '2010-07-01', to: '2025-03-31', label: 'HST', bp: 1500 },
   { province: 'NS', from: '2025-04-01', label: 'HST', bp: 1400 },

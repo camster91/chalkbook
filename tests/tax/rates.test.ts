@@ -37,10 +37,15 @@ describe('rateFor', () => {
   it('day before and day of each rate start date', () => {
     expect(() => rateFor('ON', '2010-06-30')).toThrow('no rate for date');
     expect(rateFor('ON', '2010-07-01').bp).toBe(1300);
-    for (const p of ['NB', 'NL', 'PE'] as const) {
+    for (const p of ['NB', 'PE'] as const) {
       expect(() => rateFor(p, '2016-09-30')).toThrow('no rate for date');
       expect(rateFor(p, '2016-10-01')).toEqual({ label: 'HST', bp: 1500 });
     }
+    // CRA rates page (checked 2026-12-14): NL went to 15% on 2016-07-01, not 2016-10-01.
+    // Its earlier 13% row has no start date in the research, so earlier dates still throw.
+    expect(() => rateFor('NL', '2016-06-30')).toThrow('no rate for date');
+    expect(rateFor('NL', '2016-07-01')).toEqual({ label: 'HST', bp: 1500 });
+    expect(rateFor('NL', '2016-09-30')).toEqual({ label: 'HST', bp: 1500 });
     expect(() => rateFor('NS', '2010-06-30')).toThrow('no rate for date');
     expect(rateFor('NS', '2010-07-01')).toEqual({ label: 'HST', bp: 1500 });
     expect(rateFor('NS', '2025-03-31').bp).toBe(1500);
