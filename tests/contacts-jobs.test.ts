@@ -89,7 +89,7 @@ describe('contacts', () => {
     for (const bn of ['12345678', '1234567890', '123456789RT', 'ABCDEFGHI', '123456789RT00012', 42]) {
       const { res, body } = await newContact(cookie, { name: 'c', businessNumber: bn });
       expect(res.status, String(bn)).toBe(422);
-      expect(body).toMatchObject({ error: 'invalid', field: 'businessNumber' });
+      expect(body).toMatchObject({ error: 'invalid_input', field: 'businessNumber' });
     }
   });
 

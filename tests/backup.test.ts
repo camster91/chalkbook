@@ -169,7 +169,8 @@ function countingEnv(base: typeof env) {
       return typeof v === 'function' ? v.bind(t) : v;
     },
   });
-  return { e: Object.assign(Object.create(base), { DB }) as typeof env, count: () => n };
+  // defineProperty, not assignment: a setter on env would change env.DB for every later test.
+  return { e: Object.create(base, { DB: { value: DB } }) as typeof env, count: () => n };
 }
 
 describe('backup query budget', () => {

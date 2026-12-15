@@ -1,19 +1,9 @@
 import { Hono } from 'hono';
 import type { AppEnv } from '../auth/session';
-import { loadCompany } from '../company';
 import { createJob, deleteJob, getJob, jobJson, listJobs, updateJob } from '../services/jobs';
-import type { Actor, Failure } from '../services/types';
+import { actorOf, company, failJson } from './util';
 
 export const jobRoutes = new Hono<AppEnv>();
-
-const failJson = (f: Failure) => ('field' in f && f.field ? { error: f.error, field: f.field } : { error: f.error });
-
-// requireUser has already refused users without a company, so the row exists.
-async function company(c: { env: { DB: D1Database }; var: AppEnv['Variables'] }) {
-  return (await loadCompany(c.env.DB, c.var.user.companyId!))!;
-}
-
-const actorOf = (c: { var: AppEnv['Variables'] }): Actor => ({ actor: 'user', userId: c.var.user.id });
 
 jobRoutes.get('/', async (c) => c.json((await listJobs(c.var.cdb, await company(c))).map(jobJson)));
 

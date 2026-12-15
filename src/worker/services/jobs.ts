@@ -79,38 +79,38 @@ async function parseJob(
   body: unknown,
   partial: boolean,
 ): Promise<Partial<Fields> | Fail> {
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) return bad('body', 'invalid');
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return bad('body');
   const b = body as Record<string, unknown>;
   const out: Partial<Fields> = {};
 
   if ('name' in b || !partial) {
     const name = typeof b.name === 'string' ? b.name.trim() : '';
-    if (name === '' || name.length > MAX_TEXT) return bad('name', 'invalid');
+    if (name === '' || name.length > MAX_TEXT) return bad('name');
     out.name = name;
   }
   if ('address' in b) {
     if (b.address === null) out.address = null;
-    else if (typeof b.address !== 'string' || b.address.trim().length > MAX_TEXT) return bad('address', 'invalid');
+    else if (typeof b.address !== 'string' || b.address.trim().length > MAX_TEXT) return bad('address');
     else out.address = b.address.trim() === '' ? null : b.address.trim();
   }
   if ('province' in b && b.province !== null && b.province !== '') {
-    if (!isProvince(b.province)) return bad('province', 'invalid');
+    if (!isProvince(b.province)) return bad('province');
     out.province = b.province;
   } else if (!partial) out.province = company.province;
   else if ('province' in b) out.province = company.province;
 
   if ('status' in b || !partial) {
     const s = 'status' in b ? b.status : 'quoted';
-    if (!(STATUSES as readonly unknown[]).includes(s)) return bad('status', 'invalid');
+    if (!(STATUSES as readonly unknown[]).includes(s)) return bad('status');
     out.status = s as JobRow['status'];
   }
   if ('clientId' in b || !partial) {
-    if (typeof b.clientId !== 'string' || b.clientId === '') return bad('clientId', 'invalid');
+    if (typeof b.clientId !== 'string' || b.clientId === '') return bad('clientId');
     const client = await cdb.first<{ type: string }>(
       `SELECT type FROM contacts WHERE company_id = ?1 AND id = ?2`,
       b.clientId,
     );
-    if (!client || client.type !== 'client') return bad('clientId', 'invalid');
+    if (!client || client.type !== 'client') return bad('clientId');
     out.client_id = b.clientId;
   }
   return out;

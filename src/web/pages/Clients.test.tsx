@@ -75,7 +75,7 @@ describe('Clients CSV import', () => {
   });
 
   it('says plainly when the file has no name column', async () => {
-    importReply = json(422, { error: 'invalid', field: 'name' });
+    importReply = json(422, { error: 'invalid_input', field: 'name' });
     await importFile('email\na@b.ca\n');
     await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/needs a column named “name”/));
   });

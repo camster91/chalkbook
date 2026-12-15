@@ -1,23 +1,13 @@
 import { Hono } from 'hono';
 import type { AppEnv } from '../auth/session';
-import { loadCompany } from '../company';
 import {
   contactJson, createContact, deleteContact, getContact, importContacts, listContacts, updateContact,
 } from '../services/contacts';
-import type { Actor, Failure } from '../services/types';
+import { actorOf, company, failJson } from './util';
 
 export const contactRoutes = new Hono<AppEnv>();
 
 const MAX_IMPORT_BYTES = 1_000_000;
-
-const failJson = (f: Failure) => ('field' in f && f.field ? { error: f.error, field: f.field } : { error: f.error });
-
-// requireUser has already refused users without a company, so the row exists.
-async function company(c: { env: { DB: D1Database }; var: AppEnv['Variables'] }) {
-  return (await loadCompany(c.env.DB, c.var.user.companyId!))!;
-}
-
-const actorOf = (c: { var: AppEnv['Variables'] }): Actor => ({ actor: 'user', userId: c.var.user.id });
 
 contactRoutes.get('/', async (c) => {
   const rows = await listContacts(c.var.cdb, { type: c.req.query('type') });
@@ -35,10 +25,10 @@ contactRoutes.post('/import', async (c) => {
   if ((c.req.header('content-type') ?? '').includes('json')) {
     try {
       const body = JSON.parse(csv) as { csv?: unknown };
-      if (typeof body?.csv !== 'string') return c.json({ error: 'invalid', field: 'csv' }, 422);
+      if (typeof body?.csv !== 'string') return c.json({ error: 'invalid_input', field: 'csv' }, 422);
       csv = body.csv;
     } catch {
-      return c.json({ error: 'invalid', field: 'csv' }, 422);
+      return c.json({ error: 'invalid_input', field: 'csv' }, 422);
     }
   }
   const res = await importContacts(c.var.cdb, co, csv, actorOf(c));

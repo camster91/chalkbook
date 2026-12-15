@@ -1,6 +1,7 @@
 // Backend review minors (2026-12-15 review of phase-1-tracker).
 import { env } from 'cloudflare:workers';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { app } from '../src/worker/app';
 import { loadCompany, updateCompany } from '../src/worker/company';
 import { deleteContact } from '../src/worker/services/contacts';
 import { attachReceipt, updateExpense } from '../src/worker/services/expenses';
@@ -141,5 +142,35 @@ describe('M5: saving company settings never moves the invoice or quote counter b
     await newDoc(cookie, client.id, { kind: 'quote' });
     const res = await updateCompany(env.DB, { id: userId }, before, { name: 'New Name' });
     expect(res).toMatchObject({ name: 'New Name', next_invoice_number: 2, next_quote_number: 2 });
+  });
+});
+
+describe('M13: errors are JSON with the same shape on every route', () => {
+  it('an unexpected error on /api is a JSON 500 server_error', async () => {
+    const { cookie } = await signUp();
+    // defineProperty, not assignment: a setter on env would change env.DB for every later test.
+    const broken = Object.create(env, {
+      DB: { value: new Proxy(env.DB, {
+        get(t, k) {
+          if (k === 'prepare') return (sql: string) => { if (/FROM jobs/.test(sql)) throw new Error('boom'); return t.prepare(sql); };
+          const v = (t as any)[k];
+          return typeof v === 'function' ? v.bind(t) : v;
+        },
+      }) },
+    });
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await app.request('https://x/api/jobs', { headers: { cookie } }, broken);
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'server_error' });
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
+  });
+
+  it('contacts and jobs use invalid_input like every other route, and import too', async () => {
+    const { cookie } = await signUp();
+    expect(await j(await api('/api/contacts', post({ name: '' }, cookie)))).toMatchObject({ error: 'invalid_input', field: 'name' });
+    expect(await j(await api('/api/jobs', post({ name: '' }, cookie)))).toMatchObject({ error: 'invalid_input', field: 'name' });
+    const imp = await api('/api/contacts/import', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: '{"csv": 5}' });
+    expect(await j(imp)).toMatchObject({ error: 'invalid_input', field: 'csv' });
   });
 });

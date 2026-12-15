@@ -67,6 +67,17 @@ app.route('/api/history', historyRoutes);
 app.route('/api', accountRoutes);
 app.route('/api/connections', connectionRoutes);
 
+// An unexpected error: plain JSON on /api (never Hono's text page), logged without record
+// contents. Other paths get a plain 500.
+app.onError((err, c) => {
+  console.error('unhandled error', new URL(c.req.url).pathname, err instanceof Error ? err.message : 'error');
+  if (new URL(c.req.url).pathname.startsWith('/api/')) return c.json({ error: 'server_error' }, 500);
+  return new Response('Something went wrong', {
+    status: 500,
+    headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', ...HTML_SECURITY_HEADERS },
+  });
+});
+
 // Unknown /api paths are JSON 404s, and so is a missing file (a path whose last part has an
 // extension, like /favicon.png): a browser asking for an icon or script must not get the app's
 // HTML. Anything else is a screen of the React single-page app.

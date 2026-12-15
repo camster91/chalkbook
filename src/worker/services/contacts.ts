@@ -58,9 +58,9 @@ function text(b: Record<string, unknown>, key: string): string | null | undefine
   if (!(key in b)) return undefined;
   const v = b[key];
   if (v === null) return null;
-  if (typeof v !== 'string') return bad(key, 'invalid');
+  if (typeof v !== 'string') return bad(key);
   const t = v.trim();
-  if (t.length > MAX_TEXT) return bad(key, 'invalid');
+  if (t.length > MAX_TEXT) return bad(key);
   return t === '' ? null : t;
 }
 
@@ -70,14 +70,14 @@ const BN_PROGRAM = /^\d{9}[A-Z]{2}\d{4}$/;
 // Validates the fields present in `body`. For create (`partial` false) name is required and
 // type, country default. Returns only the fields that were present when partial.
 export function parseContact(body: unknown, partial: boolean): Partial<Fields> | Fail {
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) return bad('body', 'invalid');
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return bad('body');
   const b = body as Record<string, unknown>;
   if (hasSin(b)) return { status: 422, error: 'sin_not_accepted' };
   const out: Partial<Fields> = {};
 
   if ('name' in b || !partial) {
     const name = typeof b.name === 'string' ? b.name.trim() : '';
-    if (name === '' || name.length > MAX_TEXT) return bad('name', 'invalid');
+    if (name === '' || name.length > MAX_TEXT) return bad('name');
     out.name = name;
   }
 
@@ -93,24 +93,24 @@ export function parseContact(body: unknown, partial: boolean): Partial<Fields> |
     if (isFail(v)) return v;
     if (v !== undefined) (out as Record<string, unknown>)[col] = v;
   }
-  if (out.email && !out.email.includes('@')) return bad('email', 'invalid');
+  if (out.email && !out.email.includes('@')) return bad('email');
 
   if ('province' in b) {
     const p = b.province;
     if (p === null || p === '') out.province = null;
     else if (isProvince(p)) out.province = p;
-    else return bad('province', 'invalid');
+    else return bad('province');
   }
 
   if ('type' in b || !partial) {
     const t = 'type' in b ? b.type : 'client';
-    if (t !== 'client' && t !== 'sub') return bad('type', 'invalid');
+    if (t !== 'client' && t !== 'sub') return bad('type');
     out.type = t;
   }
 
   if ('country' in b || !partial) {
     const c = 'country' in b ? b.country : 'CA';
-    if (typeof c !== 'string' || !/^[A-Za-z]{2}$/.test(c.trim())) return bad('country', 'invalid');
+    if (typeof c !== 'string' || !/^[A-Za-z]{2}$/.test(c.trim())) return bad('country');
     const country = c.trim().toUpperCase();
     if (country !== 'CA') return { status: 422, error: 'foreign_client_unsupported', field: 'country' };
     out.country = country;
@@ -119,10 +119,10 @@ export function parseContact(body: unknown, partial: boolean): Partial<Fields> |
   if ('businessNumber' in b) {
     const v = b.businessNumber;
     if (v === null || (typeof v === 'string' && v.trim() === '')) out.business_number = null;
-    else if (typeof v !== 'string') return bad('businessNumber', 'invalid');
+    else if (typeof v !== 'string') return bad('businessNumber');
     else {
       const bn = v.replace(/\s+/g, '').toUpperCase();
-      if (!BN_PLAIN.test(bn) && !BN_PROGRAM.test(bn)) return bad('businessNumber', 'invalid');
+      if (!BN_PLAIN.test(bn) && !BN_PROGRAM.test(bn)) return bad('businessNumber');
       out.business_number = bn;
     }
   }
