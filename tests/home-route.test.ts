@@ -53,8 +53,14 @@ describe('GET /', () => {
 
   it('does not pass the conditional headers on to the home page', async () => {
     let got: Request | undefined;
-    const spy = Object.assign(Object.create(env), { ASSETS: { fetch: async (r: Request) => ((got = r), new Response(null, { status: 304 })) } }) as typeof env;
-    const res = await app.request('https://x/', { headers: { 'if-none-match': '"abc"', 'if-modified-since': 'Mon, 01 Jan 2024 00:00:00 GMT' } }, spy);
+    const real = assets.fetch;
+    assets.fetch = async (r: Request) => ((got = r), new Response(null, { status: 304 }));
+    let res: Response;
+    try {
+      res = await req('/', { headers: { 'if-none-match': '"abc"', 'if-modified-since': 'Mon, 01 Jan 2024 00:00:00 GMT' } });
+    } finally {
+      assets.fetch = real;
+    }
     expect(got?.headers.get('if-none-match')).toBeNull();
     expect(got?.headers.get('if-modified-since')).toBeNull();
     expect(res.headers.get('cache-control')).toBe('no-store');
