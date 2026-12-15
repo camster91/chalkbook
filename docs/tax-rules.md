@@ -10,6 +10,8 @@ How to read the Checked column:
 
 The 2026-12-14 recheck changed one value: Newfoundland and Labrador's 15% HST starts on 2016-07-01, not 2016-10-01 (CRA rates page). New Brunswick and Prince Edward Island stay 2016-10-01. Tests: `tests/tax/rates.test.ts`.
 
+2026-12-15: a code review said New Brunswick's 15% starts 2016-07-01. Rechecked on the official CRA page (https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/gst-hst-businesses/charge-collect-which-rate/calculator.html, table "GST/HST rates since April 1, 2013"). Its New Brunswick row reads 15% (on or after April 1, 2025), 15% (October 1, 2016 to March 31, 2025), 13% (July 1, 2016 to September 30, 2016), 13% (April 1, 2013 to June 30, 2016). So the 15% row stays at 2016-10-01; nothing changed. Dates before it have no rate in Chalkbook.
+
 | Rule | Value | Source | Checked |
 | --- | --- | --- | --- |
 | Ontario HST | 1300 bp (13%) from 2010-07-01 | https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/gst-hst-businesses/charge-collect-which-rate/calculator.html | checked 2026-12-14 (official page) for the 13% rate. The 2010-07-01 start date is a search summary. |
