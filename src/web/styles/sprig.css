@@ -195,6 +195,10 @@ body{margin:0;min-height:100vh}
 .round .sp-icon{width:15px;height:15px}
 .sp .round:hover{background:var(--sp-surface)}
 .setaside{display:flex;align-items:center;gap:8px;margin:-6px 0 20px;color:var(--sp-muted)}
+.checklist{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:4px}
+.checklist li{display:flex;align-items:center;gap:10px;min-height:44px}
+.checklist li.done{color:var(--sp-muted)}
+.checklist li.done svg{color:var(--sp-positive)}
 .notices{display:flex;flex-direction:column;gap:12px;margin-bottom:20px}
 .notices .sp-notice a{font-weight:bold;color:inherit}
 .sp .link{display:inline-flex;align-items:center;gap:6px;color:var(--sp-primary);font-size:13px;font-weight:bold;text-decoration:none;margin-left:auto;min-height:44px}

@@ -7,13 +7,16 @@ const base = {
   owedToYouCents: 845000, overdueCents: 280000, depositsHeldCents: 0,
   income: { cents: 2422000, prevCents: 2155000 }, expenses: { cents: 842000, prevCents: 876000 },
   hstSetAsideCents: 0, unconfirmedCount: 0,
+  started: { client: true, invoice: true, expense: true },
 };
+let connections: unknown[] = [{ id: 'g1', clientName: 'Claude', createdAt: '2026-12-01T00:00:00Z' }];
 
 function mockApi(overview: Record<string, unknown>) {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     const path = url.split('?')[0];
     const body =
       path === '/api/overview' ? { ...base, ...overview }
+      : path === '/api/connections' ? connections
       : path === '/api/cashflow' ? [{ month: '2026-11', inCents: 2155000, outCents: 876000 }, { month: '2026-12', inCents: 2422000, outCents: 842000 }]
       : [];
     return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -64,8 +67,10 @@ describe('Overview', () => {
     await waitFor(() => expect(screen.getByText(/Your sales passed \$30,000/)).toBeTruthy());
     const text = screen.getByText(/Your sales passed \$30,000/).textContent!;
     expect(text).toContain('$31,200.00');
-    expect(text).toContain('Feb 1, 2027');
-    expect(text).toContain('Mar 2, 2027');
+    expect(text).toContain('February 1, 2027');
+    expect(text).toContain('March 2, 2027');
+    expect(text).not.toMatch(/small supplier/i);
+    expect(screen.getByRole('link', { name: 'Turn on GST/HST in Settings' }).getAttribute('href')).toBe('/settings#gst');
   });
 
   it('shows nothing about the small supplier figure while under', async () => {
@@ -73,5 +78,33 @@ describe('Overview', () => {
     renderIt();
     await waitFor(() => expect(screen.getByText('$24,220.00')).toBeTruthy());
     expect(screen.queryByText(/30,000/)).toBeNull();
+  });
+
+  it('a new company sees a short Get started list; done steps tick off; links go to each step', async () => {
+    connections = [];
+    mockApi({ started: { client: true, invoice: false, expense: false } });
+    renderIt();
+    const list = await screen.findByRole('list', { name: 'Get started' });
+    const items = list.querySelectorAll('li');
+    expect([...items].map((li) => li.textContent)).toEqual([
+      'Done: Add a client',
+      'Make your first invoice',
+      'Add an expense',
+      'Connect Claude or ChatGPT',
+    ]);
+    expect(screen.getByRole('link', { name: 'Make your first invoice' }).getAttribute('href')).toBe('/invoices/new');
+    expect(screen.getByRole('link', { name: 'Add an expense' }).getAttribute('href')).toBe('/expenses?new=1');
+    expect(screen.getByRole('link', { name: 'Connect Claude or ChatGPT' }).getAttribute('href')).toBe('/settings#ai');
+    connections = [{ id: 'g1', clientName: 'Claude', createdAt: '2026-12-01T00:00:00Z' }];
+  });
+
+  it('hides Get started once every step is done, and has no period dropdown; income is before tax', async () => {
+    mockApi({});
+    renderIt();
+    await waitFor(() => expect(screen.getByText('$24,220.00')).toBeTruthy());
+    expect(screen.queryByRole('list', { name: 'Get started' })).toBeNull();
+    expect(screen.queryByLabelText('Period')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Income before tax' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'View all' }).getAttribute('href')).toBe('/invoices');
   });
 });

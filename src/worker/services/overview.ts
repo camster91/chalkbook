@@ -29,6 +29,8 @@ export interface Overview {
   expenses: { cents: number; prevCents: number };
   hstSetAsideCents: number;
   unconfirmedCount: number;
+  // First steps for the Get started list: has at least one client, invoice (any status), expense.
+  started: { client: boolean; invoice: boolean; expense: boolean };
   smallSupplier?: SmallSupplier;
 }
 
@@ -72,6 +74,12 @@ export async function getOverview(
     listUnconfirmed(cdb),
     smallSupplierFor(cdb, company, now),
   ]);
+  const firsts = await cdb.first<{ client: number; invoice: number; expense: number }>(
+    `SELECT
+       EXISTS(SELECT 1 FROM contacts WHERE company_id = ?1 AND type = 'client') AS client,
+       EXISTS(SELECT 1 FROM documents WHERE company_id = ?1 AND kind = 'invoice') AS invoice,
+       EXISTS(SELECT 1 FROM expenses WHERE company_id = ?1 AND removed_at IS NULL) AS expense`,
+  );
   const out: Overview = {
     owedToYouCents: owed?.owed ?? 0,
     overdueCents: owed?.overdue ?? 0,
@@ -80,6 +88,7 @@ export async function getOverview(
     expenses: { cents: spent, prevCents: prevSpent },
     hstSetAsideCents: setAside,
     unconfirmedCount: unconfirmed.length,
+    started: { client: !!firsts?.client, invoice: !!firsts?.invoice, expense: !!firsts?.expense },
   };
   if (smallSupplier) out.smallSupplier = smallSupplier;
   return ok(out);

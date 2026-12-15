@@ -25,7 +25,8 @@ export function Clients() {
   useTitle(kind === 'sub' ? 'Subcontractors' : 'Clients', APP_NAME);
   const toast = useToast();
   const list = useLoad<Contact[]>(`/api/contacts?type=${kind}`);
-  const [adding, setAdding] = useState(false);
+  // ?new=1 (from the Overview's Get started list) opens Add client straight away.
+  const [adding, setAdding] = useState(params.get('new') === '1');
   const [importing, setImporting] = useState(false);
   const word = kind === 'sub' ? 'subcontractor' : 'client';
 
@@ -87,7 +88,10 @@ export function Clients() {
       <ContactForm
         open={adding}
         type={kind}
-        onClose={() => setAdding(false)}
+        onClose={() => {
+          setAdding(false);
+          if (params.has('new')) setParams(kind === 'sub' ? { type: 'sub' } : {}, { replace: true });
+        }}
         onSaved={(c) => {
           toast(`${c.name} added.`);
           list.retry();

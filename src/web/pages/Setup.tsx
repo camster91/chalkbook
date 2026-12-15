@@ -5,8 +5,8 @@ import { GST_ONLY_NOTICE } from '../../shared/notices';
 import { api, ApiError, errorMessage } from '../api';
 import { Field } from '../components/Field';
 import { Notice } from '../components/Notice';
-import { FULL_MONTHS, MONTHS } from '../dates';
 import { isGstOnly, PROVINCE_NAMES, SIGNUP_PROVINCES } from '../provinces';
+import { UnsavedGuard } from '../unsaved';
 
 const GST_NUMBER = /^\d{9}RT\d{4}$/;
 
@@ -22,12 +22,13 @@ const SERVER_FIELD: Record<string, keyof Errors> = {
 const MESSAGE: Record<keyof Errors, string> = {
   name: 'Enter your business name.',
   province: 'Choose your province or territory.',
-  gstNumber: 'Use the full GST/HST number, like 123456789RT0001.',
+  gstNumber: 'Enter your full GST/HST number, like 123456789RT0001.',
   gstRegisteredFrom: 'Enter the date your GST/HST registration started.',
 };
 
-// First run: the company's name, province and GST/HST registration. Everything else has a
-// sensible default and can be changed later in Settings.
+// First run asks only what is needed to work out GST/HST: the name, province and registration
+// (number and start date when registered). Filing frequency (once a year), Quick Method (no),
+// sales taxable (yes), address, phone, payment note and year end are asked once in Settings.
 export function Setup() {
   const navigate = useNavigate();
   const [name, setName] = useState('');
@@ -35,10 +36,6 @@ export function Setup() {
   const [registered, setRegistered] = useState(false);
   const [gstNumber, setGstNumber] = useState('');
   const [registeredFrom, setRegisteredFrom] = useState('');
-  const [yearEndMonth, setYearEndMonth] = useState(12);
-  const [hstFiling, setHstFiling] = useState<'annual' | 'quarterly' | 'monthly'>('annual');
-  const [quick, setQuick] = useState(false);
-  const [allTaxable, setAllTaxable] = useState(true);
   const [errors, setErrors] = useState<Errors>({});
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
@@ -54,7 +51,7 @@ export function Setup() {
     const found: Errors = {};
     if (!name.trim()) found.name = MESSAGE.name;
     if (!province) found.province = MESSAGE.province;
-    if (registered && number && !GST_NUMBER.test(number)) found.gstNumber = MESSAGE.gstNumber;
+    if (registered && !GST_NUMBER.test(number)) found.gstNumber = MESSAGE.gstNumber;
     if (registered && !registeredFrom) found.gstRegisteredFrom = MESSAGE.gstRegisteredFrom;
     setErrors(found);
     setProblem('');
@@ -70,11 +67,7 @@ export function Setup() {
           name: name.trim(),
           province,
           gstRegistered: registered,
-          ...(registered ? { gstNumber: number || null, gstRegisteredFrom: registeredFrom } : {}),
-          yearEndMonth,
-          hstFiling,
-          usesQuickMethod: quick,
-          allSalesTaxable: allTaxable,
+          ...(registered ? { gstNumber: number, gstRegisteredFrom: registeredFrom } : {}),
         },
       });
       navigate('/', { replace: true });
@@ -105,9 +98,10 @@ export function Setup() {
         </div>
         <h1 className="sp-heading">Set up your business</h1>
         <p className="sp-muted" style={{ marginTop: 6 }}>
-          A few details so {APP_NAME} can work out GST/HST for you. You can change them later in Settings.
+          Three questions so {APP_NAME} can work out GST/HST for you. You can add the rest later in Settings.
         </p>
         <form ref={form} className="form-stack" noValidate onSubmit={submit}>
+          <UnsavedGuard when={!busy && (name !== '' || province !== '' || registered)} />
           <Field label="Business name" error={errors.name}>
             <input className="sp-input" value={name} maxLength={200} autoComplete="organization" onChange={(e) => setName(e.target.value)} />
           </Field>
@@ -128,7 +122,7 @@ export function Setup() {
           </label>
           {registered && (
             <>
-              <Field label="GST/HST number" hint="Like 123456789RT0001. You can add it later." error={errors.gstNumber}>
+              <Field label="GST/HST number" hint="Like 123456789RT0001. It goes on your invoices." error={errors.gstNumber}>
                 <input className="sp-input" value={gstNumber} maxLength={20} onChange={(e) => setGstNumber(e.target.value)} />
               </Field>
               <Field label="Registered from" hint="The first day of your GST/HST registration." error={errors.gstRegisteredFrom}>
@@ -136,38 +130,6 @@ export function Setup() {
               </Field>
             </>
           )}
-          <details className="more">
-            <summary>More about your business</summary>
-            <div>
-              <Field label="Your business year ends in">
-                <select className="sp-input" value={yearEndMonth} onChange={(e) => setYearEndMonth(Number(e.target.value))}>
-                  {MONTHS.map((_, i) => (
-                    <option key={i} value={i + 1}>
-                      {FULL_MONTHS[i]}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              {registered && (
-                <>
-                  <Field label="How often you file GST/HST">
-                    <select className="sp-input" value={hstFiling} onChange={(e) => setHstFiling(e.target.value as typeof hstFiling)}>
-                      <option value="annual">Once a year</option>
-                      <option value="quarterly">Every three months</option>
-                      <option value="monthly">Every month</option>
-                    </select>
-                  </Field>
-                  <label className="sp-choice">
-                    <input type="checkbox" checked={quick} onChange={(e) => setQuick(e.target.checked)} />I use the Quick Method
-                  </label>
-                </>
-              )}
-              <label className="sp-choice">
-                <input type="checkbox" checked={allTaxable} onChange={(e) => setAllTaxable(e.target.checked)} />
-                Everything I sell is taxable
-              </label>
-            </div>
-          </details>
           {problem && (
             <Notice tone="negative" alert>
               {problem}

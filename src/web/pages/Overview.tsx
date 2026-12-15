@@ -8,7 +8,7 @@ import { Icon } from '../components/Icon';
 import { Notice } from '../components/Notice';
 import { Sparkline } from '../components/Sparkline';
 import { Tile } from '../components/Tile';
-import { longDate, shortDate } from '../dates';
+import { fullDate, longDate, shortDate } from '../dates';
 import { CATEGORY_LABELS, METHOD_LABELS } from '../labels';
 import { formatCents } from '../money';
 import { Problem, unconfirmed, useLoad } from '../hooks';
@@ -23,6 +23,7 @@ interface OverviewData {
   expenses: { cents: number; prevCents: number };
   hstSetAsideCents: number;
   unconfirmedCount: number;
+  started?: { client: boolean; invoice: boolean; expense: boolean };
   smallSupplier?: {
     thisQuarterCents: number;
     lastFourQuartersCents: number;
@@ -69,11 +70,6 @@ type Activity =
   | { kind: 'payment'; date: string; item: Payment }
   | { kind: 'expense'; date: string; item: Expense };
 
-const RANGES = [
-  ['1', 'This month'],
-  ['3', 'Last 3 months'],
-  ['6', 'Last 6 months'],
-] as const;
 
 function greeting(): [string, 'sun' | 'moon'] {
   const h = new Date().getHours();
@@ -82,9 +78,10 @@ function greeting(): [string, 'sun' | 'moon'] {
   return ['Good evening', 'moon'];
 }
 
-function Trend({ cents, prevCents, range }: { cents: number; prevCents: number; range: string }) {
-  const prior = range === '1' ? 'last month' : `the ${range} months before`;
-  if (prevCents === 0) return <div className="trend">Nothing in {prior}</div>;
+// The tiles cover this month; the trend compares with last month.
+function Trend({ cents, prevCents }: { cents: number; prevCents: number }) {
+  const prior = 'last month';
+  if (prevCents === 0) return <div className="trend">Last month: $0.00</div>;
   if (cents === prevCents) return <div className="trend">Same as {prior}</div>;
   // A display ratio only; no money is computed from it.
   const pct = (Math.abs(cents - prevCents) / prevCents) * 100;
@@ -105,7 +102,6 @@ function StatCard({
   title,
   cents,
   prevCents,
-  range,
   kind,
   to,
   spark,
@@ -113,7 +109,6 @@ function StatCard({
   title: string;
   cents: number | undefined;
   prevCents: number | undefined;
-  range: string;
   kind: 'income' | 'expense';
   to: string;
   spark: number[];
@@ -134,7 +129,7 @@ function StatCard({
       ) : (
         <>
           <div className="amount">{formatCents(cents)}</div>
-          <Trend cents={cents} prevCents={prevCents} range={range} />
+          <Trend cents={cents} prevCents={prevCents} />
         </>
       )}
       <Sparkline values={spark} color={kind === 'income' ? 'var(--sp-chart-in)' : 'var(--sp-chart-out)'} />
@@ -149,7 +144,8 @@ function SmallSupplierNotice({ s }: { s: NonNullable<OverviewData['smallSupplier
       <Notice tone="warning">
         Your sales passed $30,000 ({formatCents(s.status === 'over_quarter' ? s.thisQuarterCents : s.lastFourQuartersCents)}{' '}
         {s.status === 'over_quarter' ? 'this quarter' : 'in the last four quarters'}). You must charge GST/HST from{' '}
-        {longDate(s.chargeFrom)} and register by {longDate(s.registerBy)}. <Link to="/settings">Add your GST/HST registration</Link>
+        {fullDate(s.chargeFrom)} and register with the CRA by {fullDate(s.registerBy)}. You can still save drafts.{' '}
+        <Link to="/settings#gst">Turn on GST/HST in Settings</Link>
       </Notice>
     );
   }
@@ -161,10 +157,43 @@ function SmallSupplierNotice({ s }: { s: NonNullable<OverviewData['smallSupplier
   );
 }
 
+// The four first steps. Each ticks off once done; the list goes away when all are done.
+function GetStarted({ started, connected }: { started: NonNullable<OverviewData['started']>; connected: boolean }) {
+  const steps: [boolean, string, string][] = [
+    [started.client, 'Add a client', '/clients?new=1'],
+    [started.invoice, 'Make your first invoice', '/invoices/new'],
+    [started.expense, 'Add an expense', '/expenses?new=1'],
+    [connected, 'Connect Claude or ChatGPT', '/settings#ai'],
+  ];
+  if (steps.every(([done]) => done)) return null;
+  return (
+    <section className="card" aria-labelledby="start-title">
+      <h2 id="start-title" className="card-title">
+        Get started
+      </h2>
+      <ul className="checklist" aria-label="Get started">
+        {steps.map(([done, text, to]) => (
+          <li key={text} className={done ? 'done' : undefined}>
+            <Icon name={done ? 'check' : 'arrow-right'} />
+            {done ? (
+              <span>
+                <span className="sp-sr">Done: </span>
+                {text}
+              </span>
+            ) : (
+              <Link to={to}>{text}</Link>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function Overview({ companyName }: { companyName: string }) {
-  const [range, setRange] = useState('1');
   const [months, setMonths] = useState('6');
-  const overview = useLoad<OverviewData>(`/api/overview?range=${range}`);
+  const overview = useLoad<OverviewData>('/api/overview');
+  const connections = useLoad<unknown[]>('/api/connections');
   const cashflow = useLoad<MonthTotals[]>('/api/cashflow?months=12');
   const overdue = useLoad<Invoice[]>('/api/documents?kind=invoice&displayStatus=Overdue&sort=due&dir=asc');
   const pending = useLoad<Invoice[]>('/api/documents?kind=invoice&displayStatus=Pending&sort=due&dir=asc');
@@ -202,16 +231,6 @@ export function Overview({ companyName }: { companyName: string }) {
           <p className="muted">Here’s how {companyName || 'your business'} is doing today.</p>
         </div>
         <div className="actions">
-          <label className="muted" htmlFor="overview-range">
-            Period
-          </label>
-          <select id="overview-range" className="sp-input" value={range} onChange={(e) => setRange(e.target.value)}>
-            {RANGES.map(([v, label]) => (
-              <option key={v} value={v}>
-                {label}
-              </option>
-            ))}
-          </select>
           <Link to="/invoices/new" className="sp-button">
             <Icon name="plus" />
             New invoice
@@ -236,6 +255,8 @@ export function Overview({ companyName }: { companyName: string }) {
         </div>
       )}
 
+      {o?.started && connections.data && <GetStarted started={o.started} connected={connections.data.length > 0} />}
+
       <div className="stats">
         <section className="card hero sp-art" aria-label="Owed to you">
           <div className="label">
@@ -255,8 +276,8 @@ export function Overview({ companyName }: { companyName: string }) {
             View invoices <Icon name="arrow-right" />
           </Link>
         </section>
-        <StatCard title="Income" cents={o?.income.cents} prevCents={o?.income.prevCents} range={range} kind="income" to="/reports" spark={sparkIn} />
-        <StatCard title="Expenses" cents={o?.expenses.cents} prevCents={o?.expenses.prevCents} range={range} kind="expense" to="/expenses" spark={sparkOut} />
+        <StatCard title="Income before tax" cents={o?.income.cents} prevCents={o?.income.prevCents} kind="income" to="/reports?tab=year" spark={sparkIn} />
+        <StatCard title="Expenses before tax" cents={o?.expenses.cents} prevCents={o?.expenses.prevCents} kind="expense" to="/expenses" spark={sparkOut} />
       </div>
       {o && o.hstSetAsideCents > 0 && (
         <p className="setaside">
@@ -343,9 +364,6 @@ export function Overview({ companyName }: { companyName: string }) {
       <section className="card" aria-labelledby="activity-title">
         <div className="card-head">
           <h2 id="activity-title">Recent activity</h2>
-          <Link to="/expenses" className="link">
-            View expenses <Icon name="arrow-right" />
-          </Link>
         </div>
         {payments.error || expenses.error ? (
           <Problem

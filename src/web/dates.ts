@@ -14,3 +14,6 @@ export const shortDate = (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${
 
 /** "2026-12-08" -> "Dec 8, 2026" */
 export const longDate = (d: string) => `${shortDate(d)}, ${d.slice(0, 4)}`;
+
+/** "2027-02-10" -> "February 10, 2027" (deadlines and other dates that must not be misread). */
+export const fullDate = (d: string) => `${FULL_MONTHS[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(8, 10))}, ${d.slice(0, 4)}`;

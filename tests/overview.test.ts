@@ -36,7 +36,7 @@ describe('overview', () => {
     expect(await res.json()).toEqual({
       owedToYouCents: 0, overdueCents: 0, depositsHeldCents: 0,
       income: { cents: 0, prevCents: 0 }, expenses: { cents: 0, prevCents: 0 },
-      hstSetAsideCents: 0, unconfirmedCount: 0,
+      hstSetAsideCents: 0, unconfirmedCount: 0, started: { client: false, invoice: false, expense: false },
     });
   });
 
@@ -92,6 +92,7 @@ describe('overview', () => {
       // Q4 2026: 3 x 1300 collected (A, B, C) less 575 claimed back.
       hstSetAsideCents: 3900 - 575,
       unconfirmedCount: 0,
+      started: { client: true, invoice: true, expense: true },
     });
 
     // Three months: 2026-10-01..2026-12-14, before it 2026-07-01..2026-09-30.
@@ -190,7 +191,7 @@ describe('overview', () => {
     expect(await overview(b.companyId)).toEqual({
       owedToYouCents: 0, overdueCents: 0, depositsHeldCents: 0,
       income: { cents: 0, prevCents: 0 }, expenses: { cents: 0, prevCents: 0 },
-      hstSetAsideCents: 0, unconfirmedCount: 0,
+      hstSetAsideCents: 0, unconfirmedCount: 0, started: { client: false, invoice: false, expense: false },
     });
     expect((await overview(a.companyId)).owedToYouCents).toBeGreaterThan(0);
   });

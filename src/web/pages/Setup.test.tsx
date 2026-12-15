@@ -59,13 +59,26 @@ describe('Setup', () => {
     expect(screen.queryByLabelText(/GST\/HST number/)).toBeNull();
   });
 
-  it('asks the three questions under "More about your business" with defaults annual, no, yes', () => {
+  it('asks only name, province and GST/HST (number and date when registered); the rest waits for Settings', () => {
     renderSetup();
     fireEvent.click(registered());
-    expect(screen.getByText('More about your business').closest('details')).toBeTruthy();
-    expect((screen.getByLabelText('How often you file GST/HST') as unknown as HTMLSelectElement).value).toBe('annual');
-    expect((screen.getByRole('checkbox', { name: /Quick Method/ }) as HTMLInputElement).checked).toBe(false);
-    expect((screen.getByRole('checkbox', { name: /taxable/ }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByText('More about your business')).toBeNull();
+    expect(screen.queryByLabelText('How often you file GST/HST')).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: /Quick Method/ })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: /taxable/ })).toBeNull();
+    expect(screen.queryByLabelText(/year ends/)).toBeNull();
+    expect(screen.getAllByRole('textbox').length + screen.getAllByRole('combobox').length).toBe(3);
+  });
+
+  it('a registered business must give its GST/HST number', () => {
+    renderSetup();
+    fireEvent.change(screen.getByLabelText('Business name'), { target: { value: 'Maple Plumbing' } });
+    fireEvent.change(province(), { target: { value: 'ON' } });
+    fireEvent.click(registered());
+    fireEvent.change(screen.getByLabelText(/Registered from/), { target: { value: '2026-01-01' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Start using Sprig' }));
+    expect(screen.getByLabelText(/GST\/HST number/).getAttribute('aria-invalid')).toBe('true');
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('shows a connected error and does not post without a name', async () => {
@@ -92,8 +105,7 @@ describe('Setup', () => {
     expect(path).toBe('/api/company');
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body)).toEqual({
-      name: 'Maple Plumbing', province: 'NS', gstRegistered: true, gstNumber: '123456789RT0001',
-      gstRegisteredFrom: '2026-01-01', yearEndMonth: 12, hstFiling: 'annual', usesQuickMethod: false, allSalesTaxable: true,
+      name: 'Maple Plumbing', province: 'NS', gstRegistered: true, gstNumber: '123456789RT0001', gstRegisteredFrom: '2026-01-01',
     });
   });
 

@@ -237,3 +237,19 @@ describe('Year end report', () => {
     expect((await api('/api/reports/year?year=26', get(cookie))).status).toBe(422);
   });
 });
+
+describe('M7: Overview knows which first steps are done', () => {
+  it('client, invoice and expense tick off as they are added', async () => {
+    const { cookie } = await signUp();
+    const started = async () => (await j(await api('/api/overview', get(cookie)))).started;
+    expect(await started()).toEqual({ client: false, invoice: false, expense: false });
+    const client = await newClient(cookie);
+    await newClient(cookie, { name: 'Sub', type: 'sub' });
+    expect(await started()).toEqual({ client: true, invoice: false, expense: false });
+    await newDoc(cookie, client.id, { kind: 'quote' });
+    expect((await started()).invoice).toBe(false);
+    await newDoc(cookie, client.id);
+    await api('/api/expenses', post({ expenseDate: '2026-12-02', category: 'fuel', totalCents: 100, taxPaidCents: 0 }, cookie));
+    expect(await started()).toEqual({ client: true, invoice: true, expense: true });
+  });
+});

@@ -65,7 +65,9 @@ function ExpenseList() {
   const { id } = useParams();
   const [month, setMonth] = useState(todayFor(company).slice(0, 7));
   const [category, setCategory] = useState('');
-  const [adding, setAdding] = useState(false);
+  // ?new=1 (from the Overview's Get started list) opens Snap receipt straight away.
+  const [params] = useSearchParams();
+  const [adding, setAdding] = useState(params.get('new') === '1');
   const [removed, setRemoved] = useState<Expense | null>(null);
   const [problem, setProblem] = useState('');
   const valid = /^\d{4}-\d{2}$/.test(month);

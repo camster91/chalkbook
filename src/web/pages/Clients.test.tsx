@@ -80,3 +80,30 @@ describe('Clients CSV import', () => {
     await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/needs a column named “name”/));
   });
 });
+
+describe('Add client', () => {
+  it('asks only for name and email; More details shows the rest; no Type list', async () => {
+    render(<MemoryRouter initialEntries={['/clients?new=1']}><Clients /></MemoryRouter>);
+    const dialog = await screen.findByRole('dialog');
+    expect(screen.getByLabelText('Name')).toBeTruthy();
+    expect(screen.getByLabelText('Email (optional)')).toBeTruthy();
+    expect(screen.queryByLabelText('Type')).toBeNull();
+    expect(screen.queryByLabelText('Phone (optional)')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'More details' }));
+    expect(screen.getByLabelText('Phone (optional)')).toBeTruthy();
+    expect(screen.getByLabelText('Business number (optional)')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Sarah Thompson' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent.some((s) => s.url === '/api/contacts')).toBe(true));
+    expect(sent.find((s) => s.url === '/api/contacts')!.body).toMatchObject({ name: 'Sarah Thompson', type: 'client' });
+    expect(dialog).toBeTruthy();
+  });
+
+  it('the subcontractor list adds subcontractors', async () => {
+    render(<MemoryRouter initialEntries={['/clients?type=sub']}><Clients /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add subcontractor' }));
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Mike Drywall' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent.find((s) => s.url === '/api/contacts')?.body).toMatchObject({ name: 'Mike Drywall', type: 'sub' }));
+  });
+});
