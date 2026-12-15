@@ -7,6 +7,7 @@ import { todayFor, useCompany } from '../company';
 import { AiBadge, StatusBadge } from '../components/Badge';
 import { Confirm } from '../components/Confirm';
 import { Dialog, useDialogClose, useFormChanges } from '../components/Dialog';
+import { DownloadLink } from '../components/DownloadLink';
 import { Field } from '../components/Field';
 import { HistoryButton } from '../components/History';
 import { Icon } from '../components/Icon';
@@ -142,10 +143,10 @@ function DocumentPage({ id }: { id: string }) {
               Copy client link
             </button>
           )}
-          <a className="sp-button sp-secondary" href={`/api/documents/${d.id}/pdf`} download>
+          <DownloadLink href={`/api/documents/${d.id}/pdf`} onError={setProblem}>
             <Icon name="download" />
             Download PDF
-          </a>
+          </DownloadLink>
         </div>
       </div>
 

@@ -4,6 +4,7 @@ import { APP_NAME } from '../../shared/brand';
 import { api, errorMessage } from '../api';
 import { Dialog } from '../components/Dialog';
 import { Icon } from '../components/Icon';
+import { DownloadLink } from '../components/DownloadLink';
 import { Notice } from '../components/Notice';
 import { longDate } from '../dates';
 import { formatCents } from '../money';
@@ -90,15 +91,20 @@ function SendSteps({ d, onClose, onSent }: { d: Doc; onClose: () => void; onSent
           {d.number} is locked and ready. Copy the link or download the PDF and send it to your client.
         </Notice>
         {copied && <p className="muted small" role="status" style={{ overflowWrap: 'anywhere' }}>{copied}</p>}
+        {error && (
+          <Notice tone="negative" alert>
+            {error}
+          </Notice>
+        )}
         <div className="sp-row wrap-actions">
           <button type="button" className="sp-button sp-secondary" onClick={copy} data-autofocus>
             <Icon name="link" />
             Copy link
           </button>
-          <a className="sp-button sp-secondary" href={`/api/documents/${d.id}/pdf`} download>
+          <DownloadLink href={`/api/documents/${d.id}/pdf`} onError={setError}>
             <Icon name="download" />
             Download PDF
-          </a>
+          </DownloadLink>
           <button type="button" className="sp-button sp-push" onClick={onClose}>
             Done
           </button>

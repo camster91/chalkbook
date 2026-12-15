@@ -8,6 +8,7 @@ import { Confirm } from '../components/Confirm';
 import { Dialog } from '../components/Dialog';
 import { EmptyState } from '../components/EmptyState';
 import { Field } from '../components/Field';
+import { DownloadLink } from '../components/DownloadLink';
 import { Icon } from '../components/Icon';
 import { Notice } from '../components/Notice';
 import { Segment } from '../components/Segment';
@@ -559,6 +560,7 @@ function HelpAndLegal() {
 
 function YourData({ company }: { company: Company }) {
   const [deleting, setDeleting] = useState(false);
+  const [downloadProblem, setDownloadProblem] = useState('');
   return (
     <section className="card" aria-labelledby="data-title">
       <h2 id="data-title" className="card-title">
@@ -568,14 +570,19 @@ function YourData({ company }: { company: Company }) {
         One zip with every record as CSV, every receipt photo and your logo.
       </p>
       <div className="sp-row">
-        <a className="sp-button sp-secondary" href="/api/export/all" download>
+        <DownloadLink href="/api/export/all" onError={setDownloadProblem}>
           <Icon name="download" />
           Download all data
-        </a>
+        </DownloadLink>
         <button type="button" className="sp-button sp-ghost danger-text sp-push" onClick={() => setDeleting(true)}>
           Delete account…
         </button>
       </div>
+      {downloadProblem && (
+        <Notice tone="negative" alert>
+          {downloadProblem}
+        </Notice>
+      )}
       <DeleteAccount open={deleting} name={company.name} onClose={() => setDeleting(false)} />
     </section>
   );

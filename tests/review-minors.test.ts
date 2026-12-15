@@ -200,3 +200,15 @@ describe('M16: the notifications bell', () => {
     expect(again.unseen).toBe(false);
   });
 });
+
+describe('F-M5 support: a HEAD check before a download', () => {
+  it('answers HEAD on the download routes: 200 signed in, 401 signed out', async () => {
+    const { cookie } = await signUp();
+    const client = await newClient(cookie);
+    const inv = await sentInvoice(cookie, client.id);
+    for (const path of ['/api/export/all', '/api/export/pack?from=2026-01-01&to=2026-12-31', `/api/documents/${inv.id}/pdf`]) {
+      expect((await api(path, { method: 'HEAD', headers: { cookie } })).status, path).toBe(200);
+      expect((await api(path, { method: 'HEAD' })).status, path).toBe(401);
+    }
+  });
+});

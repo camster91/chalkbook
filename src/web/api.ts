@@ -54,6 +54,19 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
   return data as T;
 }
 
+/** Checks a download (HEAD) before the browser fetches it, so an error is not saved as the file. */
+export async function checkDownload(path: string): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch(path, { method: 'HEAD', credentials: 'same-origin' });
+  } catch {
+    throw new ApiError(0, 'network');
+  }
+  if (res.ok) return;
+  if (res.status === 401) navigate('/signin');
+  throw new ApiError(res.status, 'unknown');
+}
+
 /** Plain words for an error, for a notice on screen. */
 export function errorMessage(e: unknown): string {
   if (!(e instanceof ApiError)) return 'Something went wrong. Try again.';

@@ -6,6 +6,7 @@ import { todayFor, useCompany } from '../company';
 import { Badge } from '../components/Badge';
 import { EmptyState } from '../components/EmptyState';
 import { Field } from '../components/Field';
+import { DownloadLink } from '../components/DownloadLink';
 import { Icon } from '../components/Icon';
 import { Notice } from '../components/Notice';
 import { longDate } from '../dates';
@@ -53,10 +54,10 @@ function PackLink({ from, to }: { from: string; to: string }) {
         One zip for your bookkeeper: invoices, payments, deposits, expenses, trips, subcontractor totals and the GST/HST summary as plain
         CSV files, the receipt photos, and a README that explains every column.
       </p>
-      <a className="sp-button sp-secondary" href={`/api/export/pack?from=${from}&to=${to}`} download>
+      <DownloadLink href={`/api/export/pack?from=${from}&to=${to}`}>
         <Icon name="download" />
         Download bookkeeper pack
-      </a>
+      </DownloadLink>
     </div>
   );
 }
