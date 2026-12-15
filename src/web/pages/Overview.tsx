@@ -82,13 +82,6 @@ function greeting(): [string, 'sun' | 'moon'] {
   return ['Good evening', 'moon'];
 }
 
-/** The day a year ago, as YYYY-MM-DD, for limiting the expense list to recent rows. */
-function yearAgo(): string {
-  const d = new Date();
-  d.setFullYear(d.getFullYear() - 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
 function Trend({ cents, prevCents, range }: { cents: number; prevCents: number; range: string }) {
   const prior = range === '1' ? 'last month' : `the ${range} months before`;
   if (prevCents === 0) return <div className="trend">Nothing in {prior}</div>;
@@ -176,7 +169,7 @@ export function Overview({ companyName }: { companyName: string }) {
   const overdue = useLoad<Invoice[]>('/api/documents?kind=invoice&displayStatus=Overdue&sort=due&dir=asc');
   const pending = useLoad<Invoice[]>('/api/documents?kind=invoice&displayStatus=Pending&sort=due&dir=asc');
   const payments = useLoad<Payment[]>('/api/payments?limit=5');
-  const expenses = useLoad<Expense[]>(`/api/expenses?from=${yearAgo()}`);
+  const expenses = useLoad<Expense[]>('/api/expenses?limit=5');
 
   useEffect(() => {
     document.title = `Overview · ${APP_NAME}`;

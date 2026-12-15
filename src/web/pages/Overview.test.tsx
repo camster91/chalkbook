@@ -26,6 +26,15 @@ beforeEach(() => vi.unstubAllGlobals());
 afterEach(cleanup);
 
 describe('Overview', () => {
+  it('asks for only the five latest payments and expenses for recent activity', async () => {
+    mockApi({});
+    renderIt();
+    await waitFor(() => expect(screen.getAllByText('$8,450.00').length).toBeGreaterThan(0));
+    const urls = (fetch as unknown as { mock: { calls: [string][] } }).mock.calls.map((c) => c[0]);
+    expect(urls).toContain('/api/payments?limit=5');
+    expect(urls).toContain('/api/expenses?limit=5');
+  });
+
   it('shows Owed to you, income and expenses with the trend, and no balance or accounts', async () => {
     mockApi({});
     renderIt();

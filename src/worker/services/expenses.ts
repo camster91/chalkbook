@@ -109,8 +109,15 @@ export async function listExpenses(
     params.push(query.category);
     where.push(`e.category = ?${params.length + 1}`);
   }
+  // Optional limit, 1 to 50 (the Overview's recent activity asks for 5). No limit lists them all.
+  let limit = '';
+  if (query.limit !== undefined) {
+    if (!/^\d{1,2}$/.test(query.limit) || Number(query.limit) < 1 || Number(query.limit) > 50) return fail(bad('limit'));
+    params.push(Number(query.limit));
+    limit = ` LIMIT ?${params.length + 1}`;
+  }
   const rows = await cdb.all<ExpenseRow>(
-    `${SELECT_EXPENSE} WHERE ${where.join(' AND ')} ORDER BY e.expense_date DESC, e.created_at DESC, e.id`,
+    `${SELECT_EXPENSE} WHERE ${where.join(' AND ')} ORDER BY e.expense_date DESC, e.created_at DESC, e.id${limit}`,
     ...params,
   );
   return ok(rows.map((r) => expenseJson(r, company)));

@@ -402,6 +402,23 @@ describe('lists and edits', () => {
     expect(await ids(`?category=fuel&jobId=${job.id}`)).toEqual([recent.id]);
   });
 
+  it('takes an optional limit of 1 to 50 (newest first) and refuses anything else', async () => {
+    const { cookie } = await signUp();
+    for (const d of ['2026-01-01', '2026-02-01', '2026-03-01']) await newExpense(cookie, { expenseDate: d, sellerName: d });
+    expect((await list(cookie, '?limit=2')).map((x) => x.expenseDate)).toEqual(['2026-03-01', '2026-02-01']);
+    expect(await list(cookie)).toHaveLength(3);
+    for (const bad of ['0', '51', 'x', '', '-1', '1.5']) {
+      const res = await api(`/api/expenses?limit=${bad}`, get(cookie));
+      expect(res.status, bad).toBe(422);
+      expect(await res.json()).toEqual({ error: 'invalid_input', field: 'limit' });
+    }
+  });
+
+  it('the possible-duplicate lookup has its own index', async () => {
+    const idx = await env.DB.prepare(`SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_expenses_dup'`).first<{ sql: string }>();
+    expect(idx?.sql).toMatch(/ON expenses \(company_id, expense_date, total_cents\)/);
+  });
+
   it('invalid filters are 422, not ignored', async () => {
     const { cookie } = await signUp();
     for (const qs of ['?from=2026-13-01', '?to=yesterday', '?from=', '?category=snacks', '?category=', '?jobId=', `?jobId=${'x'.repeat(101)}`]) {
