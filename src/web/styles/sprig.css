@@ -228,7 +228,8 @@ body{margin:0;min-height:100vh}
 .centred .card{width:min(460px,100%)}
 .signin-logo{margin-bottom:24px}
 .signin-foot,.legal-foot{margin-top:20px;font-size:13px;color:var(--sp-muted);line-height:1.6}
-.signin-foot a,.legal-foot a,.legal a{color:inherit;font-weight:bold;display:inline-block;min-height:24px}
+.legal a{color:inherit;font-weight:bold}
+.signin-foot a,.legal-foot a{color:inherit;font-weight:bold;display:inline-flex;align-items:center;min-height:44px;padding:0 4px}
 .centred .card.legal{width:min(720px,100%)}
 .legal h2{font-size:18px;letter-spacing:-.5px;margin:24px 0 8px}
 .legal p,.legal li{line-height:1.6}
