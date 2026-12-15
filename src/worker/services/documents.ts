@@ -563,6 +563,17 @@ export async function updateDocument(
 // A $0 invoice has nothing to collect, so it is paid at once.
 // `input.depositIds` (app only): held deposits of the same client to apply in the same step,
 // each as a payment of its full amount. They must add up to no more than the total.
+export interface SendHooks {
+  // Tests only: runs after the draft and its lines are read and before the batch is written.
+  beforeWrite?: () => Promise<void>;
+}
+
+const CHANGED = fail({
+  status: 409,
+  error: 'changed',
+  message: 'This was changed while it was being sent. Check it and send it again.',
+});
+
 export async function sendDocument(
   cdb: CompanyDb,
   company: CompanyRow,
@@ -570,6 +581,7 @@ export async function sendDocument(
   actor: Actor,
   now: Date = new Date(),
   input: unknown = {},
+  hooks: SendHooks = {},
 ): Promise<Result<DocumentOut>> {
   const cur = await getRow(cdb, id, companyToday(company, now));
   if (!cur) return notFound;
@@ -596,14 +608,20 @@ export async function sendDocument(
         auditStatement({ ...actor, entity: 'job', entityId: cur.job_id!, action: 'update', before: { status: 'quoted' }, after: { status: 'active' } }),
       ]
     : [];
+  await hooks.beforeWrite?.();
   try {
     await cdb.batch([
       {
-        // Guard: fails the batch if the document stopped being a draft since it was read.
-        sql: `UPDATE documents SET status = CASE WHEN status = 'draft' THEN ?3 ELSE NULL END,
+        // Guard: fails the batch if the document stopped being a draft since it was read, or an
+        // edit changed what the tax was worked out from (any line change moves the stored
+        // subtotal; the client, job and issue date pick the rate). The send then stops rather
+        // than lock new lines under totals worked out from the old ones.
+        sql: `UPDATE documents SET status = CASE WHEN status = 'draft' AND subtotal_cents = ?10 AND issue_date = ?11
+             AND client_id = ?12 AND COALESCE(job_id, '') = ?13 THEN ?3 ELSE NULL END,
            tax_province = ?4, tax_label = ?5, tax_bp = ?6, subtotal_cents = ?7, tax_cents = ?8, total_cents = ?9${aiClears(actor)}
          WHERE company_id = ?1 AND id = ?2`,
-        params: [id, to, v.taxProvince, v.taxLabel, v.taxBp, v.subtotalCents, v.taxCents, v.totalCents],
+        params: [id, to, v.taxProvince, v.taxLabel, v.taxBp, v.subtotalCents, v.taxCents, v.totalCents,
+          cur.subtotal_cents, cur.issue_date, cur.client_id, cur.job_id ?? ''],
       },
       auditStatement({
         ...actor, entity: 'document', entityId: id, action: 'send',
@@ -619,7 +637,12 @@ export async function sendDocument(
   } catch (e) {
     if (!isGuardError(e)) throw e;
     const now2 = await getRow(cdb, id, companyToday(company, now));
-    if (now2 && now2.status === 'draft' && deposits.length) return conflict('applied');
+    if (now2 && now2.status === 'draft') {
+      const same = now2.subtotal_cents === cur.subtotal_cents && now2.issue_date === cur.issue_date &&
+        now2.client_id === cur.client_id && (now2.job_id ?? '') === (cur.job_id ?? '');
+      if (!same) return CHANGED;
+      if (deposits.length) return conflict('applied');
+    }
     return conflict('invalid_status');
   }
   return getDocument(cdb, company, id, now);

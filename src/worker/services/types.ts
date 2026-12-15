@@ -20,7 +20,7 @@ export type Failure =
   | MustRegister
   | { status: 403; error: 'person_only' }
   | { status: 404; error: 'not_found' }
-  | { status: 409; error: string; existingId?: string }
+  | { status: 409; error: string; existingId?: string; message?: string }
   | { status: 413 | 415; error: string };
 export interface MustRegister {
   status: 422;

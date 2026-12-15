@@ -4,7 +4,7 @@ import { renderDocumentPdf, sanitizer, wrap } from '../src/worker/pdf';
 import type { DocumentView } from '../src/worker/services/documents';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { loadCompany } from '../src/worker/company';
-import { getDocument, listDocuments } from '../src/worker/services/documents';
+import { getDocument, listDocuments, sendDocument } from '../src/worker/services/documents';
 import { companyDb } from '../src/worker/tenant';
 import { todayIn } from '../src/worker/timezone';
 import { api, get, post, resetAuthState, signUp } from './helpers';
@@ -726,5 +726,41 @@ describe('pdf cost on long unbroken text', () => {
     const ms = Date.now() - t0;
     expect(ms).toBeLessThan(1500);
     expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(1);
+  });
+});
+
+describe('send racing an edit', () => {
+  it('an edit committed between send reading the draft and writing it aborts the send; lines and totals stay matched', async () => {
+    const { cookie, companyId } = await signUp();
+    const client = await newClient(cookie);
+    const { body: doc } = await newDoc(cookie, client.id, { lines: [line(10000)] }); // $100 + 13%
+    const company = (await loadCompany(env.DB, companyId))!;
+    const res = await sendDocument(companyDb(env.DB, companyId), company, doc.id, { actor: 'user' }, new Date(), {}, {
+      beforeWrite: async () => {
+        const r = await api(`/api/documents/${doc.id}`, patch({ lines: [line(20000)] }, cookie));
+        expect(r.status).toBe(200);
+      },
+    });
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.fail).toMatchObject({ status: 409, error: 'changed' });
+    const after = await j(await api(`/api/documents/${doc.id}`, get(cookie)));
+    expect(after).toMatchObject({ status: 'draft', subtotalCents: 20000, taxCents: 2600, totalCents: 22600 });
+    // Sending again now works with the new lines.
+    expect(await j(await api(`/api/documents/${doc.id}/send`, act(cookie)))).toMatchObject({ status: 'sent', totalCents: 22600 });
+  });
+
+  it('a change of job or issue date in between also aborts the send', async () => {
+    const { cookie, companyId } = await signUp();
+    const client = await newClient(cookie);
+    const job = await newJob(cookie, client.id, { province: 'NS' });
+    const { body: doc } = await newDoc(cookie, client.id, {});
+    const company = (await loadCompany(env.DB, companyId))!;
+    const res = await sendDocument(companyDb(env.DB, companyId), company, doc.id, { actor: 'user' }, new Date(), {}, {
+      beforeWrite: async () => {
+        expect((await api(`/api/documents/${doc.id}`, patch({ jobId: job.id }, cookie))).status).toBe(200);
+      },
+    });
+    expect(res.ok).toBe(false);
+    expect((await j(await api(`/api/documents/${doc.id}`, get(cookie)))).status).toBe('draft');
   });
 });
