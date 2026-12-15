@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { APP_NAME } from '../../shared/brand';
-import { api, ApiError, errorMessage } from '../api';
+import { api, ApiError, errorMessage, upload } from '../api';
 import { todayFor, useCompany } from '../company';
 import { AiBadge } from '../components/Badge';
 import { Confirm } from '../components/Confirm';
@@ -33,22 +33,13 @@ export function receiptProblem(status: number, error: string): string {
   return 'The photo could not be saved. Try again.';
 }
 
-// The body is the shrunk JPEG itself, not JSON.
+// The body is the shrunk JPEG itself, not JSON. A 401 goes to sign in, like every other call.
 async function uploadReceipt(id: string, blob: Blob): Promise<void> {
-  let res: Response;
   try {
-    res = await fetch(`/api/expenses/${id}/receipt`, {
-      method: 'PUT',
-      body: blob,
-      headers: { 'content-type': 'image/jpeg', accept: 'application/json' },
-      credentials: 'same-origin',
-    });
-  } catch {
-    throw new Error(receiptProblem(0, 'network'));
-  }
-  if (!res.ok) {
-    const data = (await res.json().catch(() => null)) as { error?: string } | null;
-    throw new Error(receiptProblem(res.status, data?.error ?? ''));
+    await upload(`/api/expenses/${id}/receipt`, blob, 'image/jpeg');
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 429) throw new Error(errorMessage(e));
+    throw new Error(receiptProblem(e instanceof ApiError ? e.status : 0, e instanceof ApiError ? e.error : 'network'));
   }
 }
 

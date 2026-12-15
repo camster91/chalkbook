@@ -2,7 +2,7 @@ import { useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { APP_NAME } from '../../shared/brand';
 import { GST_ONLY_NOTICE } from '../../shared/notices';
-import { api, ApiError, errorMessage } from '../api';
+import { api, ApiError, errorMessage, upload } from '../api';
 import { useCompany, useSession, type Company } from '../company';
 import { Confirm } from '../components/Confirm';
 import { Dialog } from '../components/Dialog';
@@ -325,22 +325,22 @@ function Logo({ company }: { company: Company }) {
     setVersion((n) => n + 1);
   };
 
-  async function upload(file: File) {
+  async function sendLogo(file: File) {
     setProblem('');
     if (file.size > MAX_LOGO_BYTES) return setProblem('The logo must be 1 MB or smaller.');
     setBusy(true);
     try {
-      const res = await fetch('/api/company/logo', {
-        method: 'PUT',
-        body: file,
-        headers: { 'content-type': file.type || 'application/octet-stream', accept: 'application/json' },
-        credentials: 'same-origin',
-      });
-      if (res.status === 415) throw new Error('Use a PNG, JPEG or WebP picture.');
-      if (res.status === 413) throw new Error('The logo must be 1 MB or smaller.');
-      if (!res.ok) throw new Error('The logo could not be saved. Try again.');
-      await reload();
+      try {
+        await upload('/api/company/logo', file, file.type || 'application/octet-stream');
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 415) throw new Error('Use a PNG, JPEG or WebP picture.');
+        if (e instanceof ApiError && e.status === 413) throw new Error('The logo must be 1 MB or smaller.');
+        if (e instanceof ApiError && (e.status === 0 || e.status === 429 || e.status === 401)) throw new Error(errorMessage(e));
+        throw new Error('The logo could not be saved. Try again.');
+      }
       toast('Logo saved.');
+      // Saved; only showing it failed.
+      await reload().catch(() => setProblem('Your logo is saved. Reload the page to see it.'));
     } catch (e) {
       setProblem(e instanceof Error && e.message ? e.message : 'The logo could not be saved. Try again.');
     } finally {
@@ -360,7 +360,7 @@ function Logo({ company }: { company: Company }) {
       <div className="logo-row">
         {company.hasLogo && <img src={`/api/company/logo?v=${version}`} alt="Your logo" />}
         <Field label={company.hasLogo ? 'Change logo' : 'Add a logo'}>
-          <input ref={input} className="sp-input" type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+          <input ref={input} className="sp-input" type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={(e) => e.target.files?.[0] && sendLogo(e.target.files[0])} />
         </Field>
         {company.hasLogo && (
           <button type="button" className="sp-button sp-ghost danger-text" onClick={() => setRemoving(true)}>

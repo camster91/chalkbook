@@ -190,4 +190,15 @@ describe('Settings', () => {
     expect(screen.getByText(/sent invoices with GST\/HST/)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Save business details' }) as HTMLButtonElement).disabled).toBe(false);
   });
+
+  it('a limit on a logo upload says so in plain words (401 handling: api.test upload)', async () => {
+    const real = fetch;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) =>
+      url === '/api/company/logo' && init?.method === 'PUT' ? json(429, { error: 'slow_down' }) : (real as typeof fetch)(url, init)));
+    renderIt();
+    const file = new File(['x'], 'logo.png', { type: 'image/png' });
+    const box = document.querySelector('input[type=file]') as HTMLInputElement;
+    fireEvent.change(box, { target: { files: [file] } });
+    await waitFor(() => expect(screen.getByText(/Too many changes in a short time/)).toBeTruthy());
+  });
 });

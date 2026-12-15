@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiError, errorMessage, setNavigator } from './api';
+import { api, ApiError, errorMessage, setNavigator, upload } from './api';
 
 const fetchMock = vi.fn();
 const go = vi.fn();
@@ -54,5 +54,22 @@ describe('api', () => {
     );
     expect(errorMessage(new ApiError(404, 'not_found'))).toMatch(/could not find/);
     expect(errorMessage(new ApiError(500, 'x'))).toBe('Something went wrong. Try again.');
+  });
+});
+
+describe('upload', () => {
+  it('sends the file as it is, and handles 401 and errors like api()', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { ok: true }));
+    const file = new Blob(['x'], { type: 'image/png' });
+    expect(await upload('/api/company/logo', file, 'image/png')).toEqual({ ok: true });
+    const [, init] = fetchMock.mock.calls[0];
+    expect(init.method).toBe('PUT');
+    expect(init.body).toBe(file);
+    expect(new Headers(init.headers).get('content-type')).toBe('image/png');
+    fetchMock.mockResolvedValueOnce(json(401, { error: 'unauthorized' }));
+    await expect(upload('/api/company/logo', file, 'image/png')).rejects.toBeInstanceOf(ApiError);
+    expect(go).toHaveBeenLastCalledWith('/signin');
+    fetchMock.mockResolvedValueOnce(json(429, { error: 'slow_down' }));
+    expect(errorMessage(await upload('/api/company/logo', file, 'image/png').catch((e) => e))).toMatch(/Too many changes/);
   });
 });

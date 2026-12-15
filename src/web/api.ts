@@ -31,16 +31,21 @@ export interface ApiInit extends Omit<RequestInit, 'body'> {
 export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
   const { body, headers, ...rest } = init;
   const h = new Headers(headers);
-  h.set('accept', 'application/json');
   if (body !== undefined) h.set('content-type', 'application/json');
+  return request<T>(path, { ...rest, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
+}
+
+/** A file sent as it is (a logo or a receipt photo), with the same sign-in and error handling as api(). */
+export function upload<T>(path: string, file: Blob, contentType: string): Promise<T> {
+  return request<T>(path, { method: 'PUT', headers: { 'content-type': contentType }, body: file });
+}
+
+async function request<T>(path: string, init: RequestInit): Promise<T> {
+  const h = new Headers(init.headers);
+  h.set('accept', 'application/json');
   let res: Response;
   try {
-    res = await fetch(path, {
-      ...rest,
-      headers: h,
-      credentials: 'same-origin',
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
+    res = await fetch(path, { ...init, headers: h, credentials: 'same-origin' });
   } catch {
     throw new ApiError(0, 'network');
   }
