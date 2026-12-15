@@ -2,7 +2,8 @@
 // Kept apart from index.ts so the Worker entry exports only its default handler: the Workers
 // runtime refuses to start when the entry module has other named exports.
 import { Hono } from 'hono';
-import { requireUser, type AppEnv } from './auth/session';
+import { getCookie } from 'hono/cookie';
+import { requireUser, SESSION_COOKIE, type AppEnv } from './auth/session';
 import { accountRoutes } from './routes/account';
 import { adminRoutes } from './routes/admin';
 import { authRoutes, meRoutes } from './routes/auth';
@@ -76,6 +77,18 @@ app.onError((err, c) => {
     status: 500,
     headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', ...HTML_SECURITY_HEADERS },
   });
+});
+
+// The front door: a visitor with no session cookie gets the static marketing page (built from
+// src/web/home.html; assets serve home.html at /home), anyone with a cookie gets the app. A stale
+// cookie still gets the app, which sends them to /signin itself. HEAD is answered by this route too.
+app.get('/', async (c) => {
+  const path = getCookie(c, SESSION_COOKIE) ? '/' : '/home';
+  const res = await c.env.ASSETS.fetch(new Request(new URL(path, c.req.url), c.req.raw));
+  if (path === '/' || !res.ok) return res;
+  const out = new Response(res.body, res);
+  out.headers.set('cache-control', 'no-store');
+  return out;
 });
 
 // Unknown /api paths are JSON 404s, and so is a missing file (a path whose last part has an
