@@ -70,6 +70,19 @@ describe('Setup', () => {
     expect(screen.getAllByRole('textbox').length + screen.getAllByRole('combobox').length).toBe(3);
   });
 
+  it('accepts a GST/HST number typed with hyphens and spaces', async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ id: 'c1' }), { status: 201, headers: { 'content-type': 'application/json' } }));
+    renderSetup();
+    fireEvent.change(screen.getByLabelText('Business name'), { target: { value: 'Maple Plumbing' } });
+    fireEvent.change(province(), { target: { value: 'ON' } });
+    fireEvent.click(registered());
+    fireEvent.change(screen.getByLabelText(/GST\/HST number/), { target: { value: '123-456-789 rt-0001' } });
+    fireEvent.change(screen.getByLabelText(/Registered from/), { target: { value: '2026-01-01' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Start using Sprig' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).gstNumber).toBe('123456789RT0001');
+  });
+
   it('a registered business must give its GST/HST number', () => {
     renderSetup();
     fireEvent.change(screen.getByLabelText('Business name'), { target: { value: 'Maple Plumbing' } });

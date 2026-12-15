@@ -12,6 +12,7 @@ import { Sidebar } from './components/Sidebar';
 import { ToastProvider } from './components/Toast';
 import { Topbar } from './components/Topbar';
 import { usePublicInfo } from './publicInfo';
+import { UnsavedChangesRoot } from './unsaved';
 // The signed-in screens load in their own bundle, so sign-in and the legal pages stay small.
 const named = <K extends string>(load: () => Promise<Record<K, React.ComponentType<never>>>, name: K) =>
   lazy(async () => ({ default: (await load())[name] as React.ComponentType }));
@@ -246,6 +247,7 @@ export function App() {
   return (
     <ToastProvider>
       <NavigatorBridge />
+      <UnsavedChangesRoot />
       <Routes>
         <Route path="/signin" element={<SignIn />} />
         <Route path="/privacy" element={<Privacy />} />

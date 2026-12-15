@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react';
 import { createMemoryRouter, Link, RouterProvider, useNavigate } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { UnsavedGuard, useGuardedClose } from './unsaved';
+import { UnsavedChangesRoot, UnsavedGuard, useGuardedClose } from './unsaved';
 
 afterEach(() => {
   cleanup();
@@ -28,7 +28,7 @@ const renderForm = () =>
     <RouterProvider
       router={createMemoryRouter(
         [
-          { path: '/', element: <Form /> },
+          { path: '/', element: <><UnsavedChangesRoot /><Form /></> },
           { path: '/other', element: <p>Other page</p> },
         ],
         { initialEntries: ['/'] },
@@ -54,6 +54,43 @@ describe('unsaved changes', () => {
     expect(screen.queryByText('Other page')).toBeNull();
     expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Ann');
     await act(async () => fireEvent.click(screen.getByText('Elsewhere')));
+    expect(screen.getByText('Other page')).toBeTruthy();
+  });
+
+  it('two open forms: one closing never drops the other form’s guard, whatever the order', async () => {
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    function Two() {
+      const [a, setA] = useState(true);
+      const [b, setB] = useState(true);
+      return (
+        <>
+          <UnsavedChangesRoot />
+          {a && <UnsavedGuard when />}
+          {b && <UnsavedGuard when />}
+          <button onClick={() => setA(false)}>Close A</button>
+          <button onClick={() => setB(false)}>Close B</button>
+          <Link to="/other">Elsewhere</Link>
+        </>
+      );
+    }
+    render(
+      <RouterProvider
+        router={createMemoryRouter(
+          [
+            { path: '/', element: <Two /> },
+            { path: '/other', element: <p>Other page</p> },
+          ],
+          { initialEntries: ['/'] },
+        )}
+      />,
+    );
+    fireEvent.click(screen.getByText('Close A'));
+    await act(async () => fireEvent.click(screen.getByText('Elsewhere')));
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Other page')).toBeNull();
+    fireEvent.click(screen.getByText('Close B'));
+    await act(async () => fireEvent.click(screen.getByText('Elsewhere')));
+    expect(ask).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Other page')).toBeTruthy();
   });
 
@@ -107,7 +144,7 @@ describe('closing a dirty form that then navigates', () => {
       <RouterProvider
         router={createMemoryRouter(
           [
-            { path: '/', element: <Page /> },
+            { path: '/', element: <><UnsavedChangesRoot /><Page /></> },
             { path: '/other', element: <p>Other page</p> },
           ],
           { initialEntries: ['/'] },

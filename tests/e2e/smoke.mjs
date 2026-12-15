@@ -339,6 +339,18 @@ try {
   await page.getByText('Smoke Test Plumbing').first().waitFor();
   step('company created, Overview shown');
 
+  // An open tab after a deploy: the Settings code file from the old build is gone (404). The app
+  // reloads once and shows Settings, never the router's raw error.
+  let settingsChunk = 0;
+  const oldChunk = /\/assets\/Settings-[^/]+\.js$/;
+  await page.route(oldChunk, (route) => (settingsChunk++ === 0 ? route.fulfill({ status: 404, body: 'Not found' }) : route.continue()));
+  await page.getByRole('link', { name: 'Settings' }).first().click();
+  await page.getByRole('heading', { name: 'Settings', level: 1 }).waitFor();
+  if (settingsChunk < 2) fail(`expected the page to reload and fetch Settings again (fetched ${settingsChunk} times)`);
+  if (/Unexpected Application Error/.test(await page.content())) fail('raw router error shown');
+  await page.unroute(oldChunk);
+  step('a missing code file after a deploy reloads the page once and Settings opens');
+
   await walkScreens(page, email);
 
   // Consent page: register a client, open /authorize signed in, press Approve.

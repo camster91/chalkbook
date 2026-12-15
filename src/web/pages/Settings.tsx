@@ -101,7 +101,8 @@ function CompanyForm({ company }: { company: Company }) {
   const [hstFiling, setHstFiling] = useState(company.hstFiling);
   const [quick, setQuick] = useState(company.usesQuickMethod);
   const [allTaxable, setAllTaxable] = useState(company.allSalesTaxable);
-  const [yearEndMonth, setYearEndMonth] = useState(company.yearEndMonth ?? 12);
+  // Unset until the owner picks it (Setup no longer asks); never a silent December.
+  const [yearEndMonth, setYearEndMonth] = useState<number | null>(company.yearEndMonth);
   const [errors, setErrors] = useState<Partial<Record<Key, string>>>({});
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
@@ -114,11 +115,18 @@ function CompanyForm({ company }: { company: Company }) {
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
-    const number = v.gstNumber.replace(/\s+/g, '').toUpperCase();
+    // Same tidying as the server (company-fields.ts): spaces and hyphens go, letters go upper case.
+    const number = v.gstNumber.replace(/[\s-]+/g, '').toUpperCase();
+    // The GST/HST fields are checked and sent only when the owner changed them, so saving an
+    // address never forces a number; an older registered company without one sees the notice.
+    const gstChanged =
+      registered !== company.gstRegistered ||
+      number !== (company.gstNumber ?? '') ||
+      v.gstRegisteredFrom !== (company.gstRegisteredFrom ?? '');
     const found: Partial<Record<Key, string>> = {};
     if (!v.name.trim()) found.name = MESSAGES.name;
-    if (registered && !GST_NUMBER.test(number)) found.gstNumber = MESSAGES.gstNumber;
-    if (registered && !v.gstRegisteredFrom) found.gstRegisteredFrom = MESSAGES.gstRegisteredFrom;
+    if (gstChanged && registered && !GST_NUMBER.test(number)) found.gstNumber = MESSAGES.gstNumber;
+    if (gstChanged && registered && !v.gstRegisteredFrom) found.gstRegisteredFrom = MESSAGES.gstRegisteredFrom;
     setErrors(found);
     setProblem('');
     if (Object.keys(found).length) return focusFirstError();
@@ -137,12 +145,13 @@ function CompanyForm({ company }: { company: Company }) {
           phone: text(v.phone),
           email: text(v.email),
           paymentNote: text(v.paymentNote),
-          gstRegistered: registered,
-          ...(registered ? { gstNumber: number, gstRegisteredFrom: v.gstRegisteredFrom } : {}),
+          ...(gstChanged
+            ? { gstRegistered: registered, ...(registered ? { gstNumber: number, gstRegisteredFrom: v.gstRegisteredFrom } : {}) }
+            : {}),
           hstFiling,
           usesQuickMethod: quick,
           allSalesTaxable: allTaxable,
-          yearEndMonth,
+          ...(yearEndMonth ? { yearEndMonth } : {}),
           ...(v.booksStart ? { booksStart: v.booksStart } : {}),
         },
       });
@@ -260,7 +269,8 @@ function CompanyForm({ company }: { company: Company }) {
         </fieldset>
         <div className="sp-grid" style={{ '--min': '200px' } as CSSProperties}>
           <Field label="Your business year ends in">
-            <select className="sp-input" value={yearEndMonth} onChange={(e) => setYearEndMonth(Number(e.target.value))}>
+            <select className="sp-input" value={yearEndMonth ?? ''} onChange={(e) => setYearEndMonth(e.target.value ? Number(e.target.value) : null)}>
+              {yearEndMonth === null && <option value="">Choose your year-end month</option>}
               {FULL_MONTHS.map((m, i) => (
                 <option key={m} value={i + 1}>
                   {m}
@@ -432,11 +442,13 @@ function Connect() {
           Copy address
         </button>
       </div>
-      {/* Steps checked against the official help pages on 2026-12-15:
+      {/* Steps from the official pages (menu names can move):
           Claude: https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp
             (all plans, Free limited to one custom connector; claude.ai/customize/connectors, + Add, Add custom connector)
-          ChatGPT: https://help.openai.com/en/articles/12584461 ("Connecting custom MCP servers in ChatGPT": Business and
-            Enterprise/Edu, on the web; Plugins, +, Add custom MCP server; admins and owners create them) */}
+          ChatGPT: https://developers.openai.com/api/docs/guides/developer-mode (developer mode with full MCP
+            support on Pro, Plus, Business, Enterprise and Education accounts on the web: Settings, Security and
+            login, Developer mode; then Plugins, +, add the server with OAuth; in a chat pick Developer mode from +)
+            and https://help.openai.com/en/articles/12584461 (Business: an admin turns it on in Workspace settings). */}
       <h3 className="sub-title">In Claude</h3>
       <ol className="steps">
         <li>
@@ -446,16 +458,22 @@ function Connect() {
         <li>Sign in to {APP_NAME} when asked, and press Approve.</li>
       </ol>
       <p className="muted small">Works on every Claude plan. The Free plan allows one custom connector.</p>
-      <h3 className="sub-title">In ChatGPT</h3>
+      <h3 className="sub-title">In ChatGPT (on the web)</h3>
       <ol className="steps">
         <li>
-          On chatgpt.com, open <b>Plugins</b>, press <b>+</b>, then <b>Add custom MCP server</b>.
+          Open <b>Settings</b> → <b>Security and login</b> and turn on <b>Developer mode</b>.
         </li>
-        <li>Name it {APP_NAME}, paste the address above under Connection, choose OAuth, then Create.</li>
+        <li>
+          Open <b>Plugins</b>, press <b>+</b>, name it {APP_NAME}, paste the address above and choose OAuth.
+        </li>
         <li>Sign in to {APP_NAME} when asked, and press Approve.</li>
+        <li>
+          In a chat, choose <b>Developer mode</b> from the <b>+</b> menu and pick {APP_NAME}.
+        </li>
       </ol>
       <p className="muted small">
-        Needs ChatGPT Business, Enterprise or Edu, on the web. On Business, only an admin or owner can add it.
+        For Plus, Pro, Business, Enterprise and Education accounts. On Business, an admin first turns it on in Workspace settings.
+        Menu names can move as ChatGPT changes.
       </p>
       <p className="muted small">Then try: “Add a $56.50 Home Depot receipt for materials.”</p>
       <Notice tone="info">Connecting an AI app sends your business records to that AI company under your own account with them.</Notice>

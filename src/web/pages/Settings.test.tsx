@@ -130,7 +130,49 @@ describe('Settings', () => {
     const card = screen.getByRole('region', { name: 'Connect Claude or ChatGPT' });
     expect(card.id).toBe('ai');
     expect(within(card).getByText(/Add custom connector/)).toBeTruthy();
-    expect(within(card).getByText(/Add custom MCP server/)).toBeTruthy();
-    expect(within(card).getByText(/Business, Enterprise or Edu/)).toBeTruthy();
+    expect(within(card).getByText(/Security and login/)).toBeTruthy();
+    expect(within(card).getAllByText(/Developer mode/).length).toBeGreaterThan(0);
+    expect(within(card).getByText(/Plus, Pro, Business, Enterprise and Education/)).toBeTruthy();
+    expect(within(card).queryByText(/Business, Enterprise or Edu,/)).toBeNull();
+  });
+
+  const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save business details' }));
+  const patchBody = () => calls.find((c) => c.method === 'PATCH')?.body as Record<string, unknown> | undefined;
+
+  it('saving other details never forces the GST/HST number; the GST/HST fields are sent only when changed', async () => {
+    shown = { ...shown, gstNumber: null };
+    renderIt();
+    fireEvent.change(screen.getByLabelText('Address line 1'), { target: { value: '9 Oak Ave' } });
+    save();
+    await waitFor(() => expect(patchBody()).toBeTruthy());
+    expect(patchBody()).toMatchObject({ addressLine1: '9 Oak Ave' });
+    expect(patchBody()).not.toHaveProperty('gstNumber');
+    expect(patchBody()).not.toHaveProperty('gstRegistered');
+    expect(patchBody()).not.toHaveProperty('gstRegisteredFrom');
+    expect(screen.getByText(/Add your GST\/HST number below/)).toBeTruthy();
+  });
+
+  it('a GST/HST number typed with hyphens or spaces is accepted and sent compact', async () => {
+    shown = { ...shown, gstNumber: null };
+    renderIt();
+    fireEvent.change(screen.getByLabelText('GST/HST number'), { target: { value: '123456789-rt-0001' } });
+    save();
+    await waitFor(() => expect(patchBody()).toBeTruthy());
+    expect(patchBody()).toMatchObject({ gstRegistered: true, gstNumber: '123456789RT0001' });
+  });
+
+  it('an unset year end shows Choose your year-end month and is not sent until chosen', async () => {
+    shown = { ...shown, yearEndMonth: null, detailsConfirmed: false };
+    renderIt();
+    const pick = screen.getByLabelText('Your business year ends in') as unknown as HTMLSelectElement;
+    expect(pick.value).toBe('');
+    expect(screen.getByRole('option', { name: 'Choose your year-end month' })).toBeTruthy();
+    save();
+    await waitFor(() => expect(patchBody()).toBeTruthy());
+    expect(patchBody()).not.toHaveProperty('yearEndMonth');
+    calls.length = 0;
+    fireEvent.change(pick, { target: { value: '3' } });
+    save();
+    await waitFor(() => expect(patchBody()).toMatchObject({ yearEndMonth: 3 }));
   });
 });

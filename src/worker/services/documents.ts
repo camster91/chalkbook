@@ -641,7 +641,9 @@ async function checkDeposits(cdb: CompanyDb, cur: DocumentRow, input: unknown): 
     const d = await getDepositRow(cdb, depId);
     if (!d || d.removed_at) return bad('depositIds');
     if (d.applied_payment_id) return { status: 422, error: 'applied', field: 'depositIds', message: 'That deposit is already on an invoice.' };
-    if (d.client_id !== cur.client_id) return { status: 422, error: 'wrong_client', field: 'depositIds' };
+    if (d.client_id !== cur.client_id) {
+      return { status: 422, error: 'wrong_client', field: 'depositIds', message: 'That deposit is for a different client.' };
+    }
     out.push(d);
   }
   return out;

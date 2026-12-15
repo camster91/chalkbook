@@ -47,7 +47,7 @@ export function Setup() {
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
-    const number = gstNumber.replace(/\s+/g, '').toUpperCase();
+    const number = gstNumber.replace(/[\s-]+/g, '').toUpperCase();
     const found: Errors = {};
     if (!name.trim()) found.name = MESSAGE.name;
     if (!province) found.province = MESSAGE.province;

@@ -22,7 +22,7 @@ import { reportRoutes } from './routes/reports';
 import { tripRoutes } from './routes/trips';
 import { uploadRoutes } from './routes/upload';
 import { connectionRoutes, oauthRoutes } from './mcp/oauth';
-import { htmlHeaders, originCheck } from './security';
+import { HTML_SECURITY_HEADERS, htmlHeaders, originCheck } from './security';
 import { limitWrites } from './write-limit';
 
 export const app = new Hono<AppEnv>();
@@ -73,6 +73,11 @@ app.route('/api/connections', connectionRoutes);
 app.notFound((c) => {
   const path = new URL(c.req.url).pathname;
   if (path.startsWith('/api/')) return c.json({ error: 'not_found' }, 404);
-  if (/\.[a-z0-9]+$/i.test(path.split('/').pop() ?? '')) return c.text('Not found', 404);
+  if (/\.[a-z0-9]+$/i.test(path.split('/').pop() ?? '')) {
+    return new Response('Not found', {
+      status: 404,
+      headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', ...HTML_SECURITY_HEADERS },
+    });
+  }
   return c.env.ASSETS.fetch(new Request(new URL('/', c.req.url), c.req.raw));
 });

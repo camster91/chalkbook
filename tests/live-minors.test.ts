@@ -30,6 +30,9 @@ describe('unknown paths', () => {
       const res = await api(path);
       expect(res.status, path).toBe(404);
       expect(res.headers.get('content-type') ?? '', path).not.toMatch(/text\/html/);
+      expect(res.headers.get('x-content-type-options'), path).toBe('nosniff');
+      expect(res.headers.get('referrer-policy'), path).toBe('same-origin');
+      expect(res.headers.get('content-security-policy'), path).toContain("default-src 'self'");
     }
   });
 });

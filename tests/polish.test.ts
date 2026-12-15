@@ -122,7 +122,9 @@ describe('M4 and M5: held deposits on the invoice, applied while sending', () =>
     const over = await send(cookie, draft.id, { depositIds: [big.id] });
     expect(over.status).toBe(422);
     expect(await j(over)).toMatchObject({ error: 'over_balance', message: expect.stringContaining('more than') });
-    expect((await send(cookie, draft.id, { depositIds: [theirs.id] })).status).toBe(422);
+    const wrong = await send(cookie, draft.id, { depositIds: [theirs.id] });
+    expect(wrong.status).toBe(422);
+    expect(await j(wrong)).toMatchObject({ error: 'wrong_client', message: 'That deposit is for a different client.' });
     expect((await send(cookie, draft.id, { depositIds: [theirs.id, theirs.id] })).status).toBe(422);
     expect((await send(cookie, draft.id, { depositIds: 'x' })).status).toBe(422);
     expect((await read(cookie, draft.id)).status).toBe('draft');
