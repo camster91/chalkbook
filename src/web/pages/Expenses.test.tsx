@@ -160,3 +160,17 @@ describe('changing the month', () => {
     expect(screen.queryByText('$452.00')).toBeNull();
   });
 });
+
+describe('Add a subcontractor', () => {
+  it('a double click adds one subcontractor', async () => {
+    renderIt();
+    fireEvent.click(await screen.findByRole('button', { name: /Snap receipt/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add a subcontractor' }));
+    fireEvent.change(screen.getByLabelText('Subcontractor name'), { target: { value: 'Mike Drywall' } });
+    const add = screen.getByRole('button', { name: 'Add' });
+    fireEvent.click(add);
+    fireEvent.click(add);
+    await waitFor(() => expect((screen.getByLabelText('Paid to (subcontractor)') as unknown as HTMLSelectElement).value).toBe('s9'));
+    expect(calls.filter((c) => c.method === 'POST' && c.url === '/api/contacts')).toHaveLength(1);
+  });
+});

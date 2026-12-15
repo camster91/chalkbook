@@ -9,7 +9,7 @@ import { Icon } from '../components/Icon';
 import { Notice } from '../components/Notice';
 import { useToast } from '../components/Toast';
 import { longDate } from '../dates';
-import { Problem, unconfirmed, useLoad, useTitle } from '../hooks';
+import { Problem, unconfirmed, useBusy, useLoad, useTitle } from '../hooks';
 import { METHOD_LABELS } from '../labels';
 import { formatCents } from '../money';
 import { PROVINCE_NAMES } from '../provinces';
@@ -105,6 +105,17 @@ function JobRecords({ id, status, onDone }: { id: string; status: Job['status'];
   const docs = useLoad<Doc[]>(`/api/documents?${q}`);
   const expenses = useLoad<Expense[]>(`/api/expenses?${q}`);
   const trips = useLoad<Trip[]>(`/api/trips?${q}`);
+  const [closing, runClose] = useBusy();
+  const [doneProblem, setDoneProblem] = useState('');
+  const markDone = () =>
+    runClose(async () => {
+      setDoneProblem('');
+      try {
+        await onDone();
+      } catch (e) {
+        setDoneProblem(errorMessage(e));
+      }
+    });
   const loads = [docs, expenses, trips];
   const failed = loads.find((l) => l.error);
   if (failed) return <Problem text={failed.error} retry={failed.retry} />;
@@ -136,9 +147,14 @@ function JobRecords({ id, status, onDone }: { id: string; status: Job['status'];
       {allPaid && (
         <Notice tone="positive">
           Every invoice on this job is paid.{' '}
-          <button type="button" className="sp-button sp-secondary sp-sm" onClick={() => void onDone()}>
+          <button type="button" className="sp-button sp-secondary sp-sm" onClick={markDone} disabled={closing} aria-busy={closing}>
             Mark the job done
           </button>
+        </Notice>
+      )}
+      {doneProblem && (
+        <Notice tone="negative" alert>
+          {doneProblem}
         </Notice>
       )}
       {quotes.length > 0 && section('Quotes', 'quotes', <DocRows docs={quotes} />)}

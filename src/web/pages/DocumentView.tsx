@@ -13,7 +13,7 @@ import { Icon } from '../components/Icon';
 import { Notice } from '../components/Notice';
 import { useToast } from '../components/Toast';
 import { longDate } from '../dates';
-import { Problem, unconfirmed, useLoad, useTitle } from '../hooks';
+import { Problem, unconfirmed, useBusy, useLoad, useTitle } from '../hooks';
 import { METHOD_LABELS } from '../labels';
 import { isGstOnly } from '../provinces';
 import { formatCents, parseDollars } from '../money';
@@ -40,6 +40,7 @@ function DocumentPage({ id }: { id: string }) {
   const [removing, setRemoving] = useState<Payment | null>(null);
   const [removed, setRemoved] = useState<Payment | null>(null);
   const [problem, setProblem] = useState('');
+  const [busy, run] = useBusy();
   const d = res.data;
   useTitle(d ? `${kindWord(d)} ${d.number}` : 'Invoice', APP_NAME);
 
@@ -70,28 +71,30 @@ function DocumentPage({ id }: { id: string }) {
     }
   }
 
-  async function convert() {
-    setProblem('');
-    try {
-      const inv = await api<Doc>(`/api/documents/${d!.id}/convert`, { method: 'POST', body: {} });
-      toast(`Draft invoice ${inv.number} created from ${d!.number}.`);
-      navigate(`/invoices/${inv.id}`);
-    } catch (e) {
-      setProblem(e instanceof ApiError && e.error === 'must_register_gst' && typeof e.body?.message === 'string' ? e.body.message : errorMessage(e));
-    }
-  }
+  const convert = () =>
+    run(async () => {
+      setProblem('');
+      try {
+        const inv = await api<Doc>(`/api/documents/${d!.id}/convert`, { method: 'POST', body: {} });
+        toast(`Draft invoice ${inv.number} created from ${d!.number}.`);
+        navigate(`/invoices/${inv.id}`);
+      } catch (e) {
+        setProblem(e instanceof ApiError && e.error === 'must_register_gst' && typeof e.body?.message === 'string' ? e.body.message : errorMessage(e));
+      }
+    });
 
-  async function restore(p: Payment) {
-    setProblem('');
-    try {
-      await api(`/api/payments/${p.id}/restore`, { method: 'POST', body: {} });
-      setRemoved(null);
-      toast('Payment restored.');
-      res.retry();
-    } catch (e) {
-      setProblem(e instanceof ApiError && e.error === 'over_balance' ? 'This payment no longer fits the balance, so it cannot be restored.' : errorMessage(e));
-    }
-  }
+  const restore = (p: Payment) =>
+    run(async () => {
+      setProblem('');
+      try {
+        await api(`/api/payments/${p.id}/restore`, { method: 'POST', body: {} });
+        setRemoved(null);
+        toast('Payment restored.');
+        res.retry();
+      } catch (e) {
+        setProblem(e instanceof ApiError && e.error === 'over_balance' ? 'This payment no longer fits the balance, so it cannot be restored.' : errorMessage(e));
+      }
+    });
 
   return (
     <>
@@ -123,7 +126,7 @@ function DocumentPage({ id }: { id: string }) {
             </button>
           )}
           {!isInvoice && editable && (
-            <button type="button" className="sp-button" onClick={convert}>
+            <button type="button" className="sp-button" onClick={convert} disabled={busy} aria-busy={busy}>
               Turn into invoice
             </button>
           )}
@@ -155,7 +158,7 @@ function DocumentPage({ id }: { id: string }) {
         {removed && (
           <Notice tone="info">
             The {formatCents(removed.amountCents)} payment was removed.{' '}
-            <button type="button" className="sp-button sp-secondary sp-sm" onClick={() => restore(removed)}>
+            <button type="button" className="sp-button sp-secondary sp-sm" onClick={() => restore(removed)} disabled={busy} aria-busy={busy}>
               Restore it
             </button>
           </Notice>

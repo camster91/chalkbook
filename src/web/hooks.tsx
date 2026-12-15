@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, errorMessage } from './api';
 import { Notice } from './components/Notice';
 
@@ -39,6 +39,24 @@ export function useLoad<T>(path: string | null) {
   const data = loaded && loaded.path === path ? loaded.data : null;
   // status: the HTTP status of the last failure (404 means the record does not exist).
   return { data, error, status, retry };
+}
+
+/** A guard for one-off actions: a second press while the first is still running does nothing. */
+export function useBusy(): [boolean, (fn: () => Promise<void>) => Promise<void>] {
+  const [busy, setBusy] = useState(false);
+  const running = useRef(false);
+  const run = useCallback(async (fn: () => Promise<void>) => {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    try {
+      await fn();
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
+  }, []);
+  return [busy, run];
 }
 
 export function Problem({ text, retry }: { text: string; retry: () => void }) {

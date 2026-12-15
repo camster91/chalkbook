@@ -9,7 +9,7 @@ import { Field } from '../components/Field';
 import { HistoryButton } from '../components/History';
 import { Icon } from '../components/Icon';
 import { Notice } from '../components/Notice';
-import { useLoad } from '../hooks';
+import { useBusy, useLoad } from '../hooks';
 import { CATEGORY_LABELS } from '../labels';
 import { formatCents, parseDollars } from '../money';
 import { shrinkImage } from '../shrinkImage';
@@ -136,22 +136,24 @@ function Form({
   const dirty = snapshot !== initial;
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
 
-  async function addSub() {
-    const name = (newSub ?? '').trim();
-    if (!name) {
-      setErrors((e) => ({ ...e, newSub: 'Enter the subcontractor’s name.' }));
-      return;
-    }
-    try {
-      const c = await api<Contact>('/api/contacts', { method: 'POST', body: { name, type: 'sub' } });
-      setAddedSubs((a) => [...a, c]);
-      setPaidTo(c.id);
-      setNewSub(null);
-      setErrors((e) => ({ ...e, newSub: '' }));
-    } catch (err) {
-      setErrors((e) => ({ ...e, newSub: errorMessage(err) }));
-    }
-  }
+  const [adding, runAdd] = useBusy();
+  const addSub = () =>
+    runAdd(async () => {
+      const name = (newSub ?? '').trim();
+      if (!name) {
+        setErrors((e) => ({ ...e, newSub: 'Enter the subcontractor’s name.' }));
+        return;
+      }
+      try {
+        const c = await api<Contact>('/api/contacts', { method: 'POST', body: { name, type: 'sub' } });
+        setAddedSubs((a) => [...a, c]);
+        setPaidTo(c.id);
+        setNewSub(null);
+        setErrors((e) => ({ ...e, newSub: '' }));
+      } catch (err) {
+        setErrors((e) => ({ ...e, newSub: errorMessage(err) }));
+      }
+    });
 
   useEffect(() => () => {
     if (photo) URL.revokeObjectURL(photo.url);
@@ -326,7 +328,7 @@ function Form({
           <button type="button" className="sp-button sp-ghost sp-sm" onClick={() => setNewSub(null)}>
             Cancel
           </button>
-          <button type="button" className="sp-button sp-secondary sp-sm" onClick={addSub}>
+          <button type="button" className="sp-button sp-secondary sp-sm" onClick={addSub} disabled={adding} aria-busy={adding}>
             Add
           </button>
         </div>

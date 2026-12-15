@@ -11,7 +11,7 @@ import { Icon } from '../components/Icon';
 import { Notice } from '../components/Notice';
 import { useToast } from '../components/Toast';
 import { longDate } from '../dates';
-import { Problem, unconfirmed, useLoad } from '../hooks';
+import { Problem, unconfirmed, useBusy, useLoad } from '../hooks';
 import { METHOD_LABELS } from '../labels';
 import { formatCents, parseDollars } from '../money';
 import type { Contact, Deposit, Doc, Job } from '../types';
@@ -38,17 +38,19 @@ export function Deposits() {
     invoices.retry();
   };
 
-  async function restore(d: Deposit) {
-    setProblem('');
-    try {
-      await api(`/api/deposits/${d.id}/restore`, { method: 'POST', body: {} });
-      setRemoved(null);
-      toast('Deposit restored.');
-      reload();
-    } catch (e) {
-      setProblem(errorMessage(e));
-    }
-  }
+  const [restoring, runRestore] = useBusy();
+  const restore = (d: Deposit) =>
+    runRestore(async () => {
+      setProblem('');
+      try {
+        await api(`/api/deposits/${d.id}/restore`, { method: 'POST', body: {} });
+        setRemoved(null);
+        toast('Deposit restored.');
+        reload();
+      } catch (e) {
+        setProblem(errorMessage(e));
+      }
+    });
 
   if (deposits.error) return <Problem text={deposits.error} retry={deposits.retry} />;
   if (!deposits.data) return <div className="sp-skeleton" />;
@@ -71,7 +73,7 @@ export function Deposits() {
       {removed && (
         <Notice tone="info">
           The {formatCents(removed.amountCents)} deposit from {name(removed.clientId)} was removed.{' '}
-          <button type="button" className="sp-button sp-secondary sp-sm" onClick={() => restore(removed)}>
+          <button type="button" className="sp-button sp-secondary sp-sm" onClick={() => restore(removed)} disabled={restoring} aria-busy={restoring}>
             Restore it
           </button>
         </Notice>

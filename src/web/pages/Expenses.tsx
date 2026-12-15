@@ -10,7 +10,7 @@ import { Notice } from '../components/Notice';
 import { Tile } from '../components/Tile';
 import { useToast } from '../components/Toast';
 import { longDate, monthLabel } from '../dates';
-import { Problem, unconfirmed, useLoad, useTitle } from '../hooks';
+import { Problem, unconfirmed, useBusy, useLoad, useTitle } from '../hooks';
 import { CATEGORY_LABELS } from '../labels';
 import { formatCents } from '../money';
 import { formatDecimal, type Expense, type Job, type Trip } from '../types';
@@ -92,17 +92,19 @@ function ExpenseList() {
     setRemoved(e);
     list.retry();
   };
-  async function restore(e: Expense) {
-    setProblem('');
-    try {
-      await api(`/api/expenses/${e.id}/restore`, { method: 'POST', body: {} });
-      setRemoved(null);
-      toast('Expense restored.');
-      list.retry();
-    } catch (err) {
-      setProblem(errorMessage(err));
-    }
-  }
+  const [restoring, runRestore] = useBusy();
+  const restore = (e: Expense) =>
+    runRestore(async () => {
+      setProblem('');
+      try {
+        await api(`/api/expenses/${e.id}/restore`, { method: 'POST', body: {} });
+        setRemoved(null);
+        toast('Expense restored.');
+        list.retry();
+      } catch (err) {
+        setProblem(errorMessage(err));
+      }
+    });
 
   return (
     <div className="sp-stack" style={{ '--gap': '18px' } as CSSProperties}>
@@ -131,7 +133,7 @@ function ExpenseList() {
       {removed && (
         <Notice tone="info">
           The {formatCents(removed.totalCents)} expense was removed.{' '}
-          <button type="button" className="sp-button sp-secondary sp-sm" onClick={() => restore(removed)}>
+          <button type="button" className="sp-button sp-secondary sp-sm" onClick={() => restore(removed)} disabled={restoring} aria-busy={restoring}>
             Restore it
           </button>
         </Notice>
@@ -229,17 +231,19 @@ function Trips() {
     summary.retry();
     trips.retry();
   };
-  async function restore(t: Trip) {
-    setProblem('');
-    try {
-      await api(`/api/trips/${t.id}/restore`, { method: 'POST', body: {} });
-      setRemoved(null);
-      toast('Trip restored.');
-      reload();
-    } catch (err) {
-      setProblem(errorMessage(err));
-    }
-  }
+  const [restoring, runRestore] = useBusy();
+  const restore = (t: Trip) =>
+    runRestore(async () => {
+      setProblem('');
+      try {
+        await api(`/api/trips/${t.id}/restore`, { method: 'POST', body: {} });
+        setRemoved(null);
+        toast('Trip restored.');
+        reload();
+      } catch (err) {
+        setProblem(errorMessage(err));
+      }
+    });
   const s = summary.data;
 
   return (
@@ -265,7 +269,7 @@ function Trips() {
       {removed && (
         <Notice tone="info">
           The {formatDecimal(removed.kmTenths, 1)} km trip was removed.{' '}
-          <button type="button" className="sp-button sp-secondary sp-sm" onClick={() => restore(removed)}>
+          <button type="button" className="sp-button sp-secondary sp-sm" onClick={() => restore(removed)} disabled={restoring} aria-busy={restoring}>
             Restore it
           </button>
         </Notice>

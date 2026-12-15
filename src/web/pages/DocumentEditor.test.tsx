@@ -302,3 +302,32 @@ describe('very large amounts in the editor', () => {
     expect(screen.getByText('These amounts are too large.')).toBeTruthy();
   });
 });
+
+describe('Turn into invoice', () => {
+  it('a double click makes one invoice, not two', async () => {
+    const quote = { ...doc, id: 'q1', kind: 'quote', number: 'Q-0001', status: 'sent', displayStatus: 'Sent' };
+    let converts = 0;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/documents/q1/convert') {
+        converts++;
+        await new Promise((r) => setTimeout(r, 20));
+        return json(201, { ...doc, id: 'd9', number: 'INV-0009' });
+      }
+      if (url === '/api/documents/q1') return json(200, quote);
+      if (url === '/api/documents/d9') return json(200, { ...doc, id: 'd9', number: 'INV-0009' });
+      return json(200, []);
+    }));
+    render(
+      <MemoryRouter initialEntries={['/invoices/q1']}>
+        <Routes>
+          <Route path="/invoices/:id" element={<DocumentView />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const go = await screen.findByRole('button', { name: 'Turn into invoice' });
+    fireEvent.click(go);
+    fireEvent.click(go);
+    await waitFor(() => expect(screen.getByRole('heading', { name: /INV-0009/ })).toBeTruthy());
+    expect(converts).toBe(1);
+  });
+});
