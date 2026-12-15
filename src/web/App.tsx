@@ -14,6 +14,7 @@ import { Topbar } from './components/Topbar';
 import { NotFound } from './pages/NotFound';
 import { Overview } from './pages/Overview';
 import { DocumentView } from './pages/DocumentView';
+import { Expenses } from './pages/Expenses';
 import { Invoices } from './pages/Invoices';
 import { Placeholder } from './pages/Placeholder';
 import { SignIn } from './pages/SignIn';
@@ -201,8 +202,9 @@ export function App() {
           <Route path="invoices" element={<Invoices />} />
           <Route path="invoices/new" element={<Invoices compose />} />
           <Route path="invoices/:id" element={<DocumentView />} />
+          <Route path="expenses" element={<Expenses />} />
+          <Route path="expenses/:id" element={<Expenses />} />
           {/* Task 12 (second part): these placeholders are replaced by the real pages. */}
-          <Route path="expenses" element={<Placeholder title="Expenses" />} />
           <Route path="jobs" element={<Placeholder title="Jobs" />} />
           <Route path="clients" element={<Placeholder title="Clients" />} />
           <Route path="reports" element={<Placeholder title="Reports" />} />

@@ -293,8 +293,12 @@ ol.history li:first-child{border-top:0}
 .flags .sp-icon{width:15px;height:15px}
 .receipt-pick{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
 .receipt-pick img{width:72px;height:72px;object-fit:cover;border-radius:12px;border:1px solid var(--sp-line)}
-.sp .file-input{position:absolute;width:1px;height:1px;opacity:0}
-@media(max-width:980px){.doc-grid{grid-template-columns:1fr}.filters{grid-template-columns:1fr}}
+
+.filters-3{grid-template-columns:minmax(150px,200px) minmax(170px,240px) 1fr}
+.filters-3>.sp-button{justify-self:end}
+.sp button.entry{border:0;border-top:1px solid var(--sp-line);background:none;font:inherit;color:inherit;font-weight:bold;cursor:pointer}
+.entry .right{font-weight:bold}
+@media(max-width:980px){.doc-grid{grid-template-columns:1fr}.filters,.filters-3{grid-template-columns:1fr 1fr}.filters>.sp-field:first-child:not(:only-child){grid-column:1/-1}.filters-3>.sp-field:first-child{grid-column:auto}.filters-3>.sp-button{grid-column:1/-1;justify-self:stretch}}
 @media(max-width:760px){
   .sp .sp-dialog.compose{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;border-radius:0;border:0}
   .editor .line,.editor .line:not(:has(.sp-square)){grid-template-columns:1fr 1fr;border-top:1px solid var(--sp-line);padding-top:12px}
