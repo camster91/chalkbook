@@ -11,7 +11,7 @@ import { Tile } from '../components/Tile';
 import { longDate, shortDate } from '../dates';
 import { CATEGORY_LABELS, METHOD_LABELS } from '../labels';
 import { formatCents } from '../money';
-import { Problem, useLoad } from '../hooks';
+import { Problem, unconfirmed, useLoad } from '../hooks';
 
 // ---- API shapes (see src/worker/services/overview.ts, documents.ts, payments.ts, expenses.ts) ----
 
@@ -74,8 +74,6 @@ const RANGES = [
   ['3', 'Last 3 months'],
   ['6', 'Last 6 months'],
 ] as const;
-
-const unconfirmed = (r: { enteredBy: string; confirmedAt: string | null }) => r.enteredBy === 'ai' && !r.confirmedAt;
 
 function greeting(): [string, 'sun' | 'moon'] {
   const h = new Date().getHours();

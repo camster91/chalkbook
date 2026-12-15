@@ -5,7 +5,7 @@ import { kmRate, mileageValueCents } from '../tax/mileage';
 import { newId, type CompanyDb } from '../tenant';
 import { checkDate } from './ledger';
 import { dateFilters, jobFilter, jobProblem, optId, optText } from './links';
-import { conflict, fail, notFound, ok, type Actor, type Result } from './types';
+import { aiClears, conflict, fail, notFound, ok, type Actor, type Result } from './types';
 
 const MAX_NOTE = 500;
 const MAX_KM_TENTHS = 10_000_000; // 1,000,000 km
@@ -134,7 +134,7 @@ export async function updateTrip(
   if (isFail(v)) return fail(v);
   await cdb.batch([
     {
-      sql: `UPDATE trips SET job_id = ?3, trip_date = ?4, km_tenths = ?5, note = ?6
+      sql: `UPDATE trips SET job_id = ?3, trip_date = ?4, km_tenths = ?5, note = ?6${aiClears(actor)}
         WHERE company_id = ?1 AND id = ?2 AND removed_at IS NULL`,
       params: [id, v.jobId, v.tripDate, v.kmTenths, v.note],
     },

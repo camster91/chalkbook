@@ -195,6 +195,50 @@ describe('writes go through the services as the AI', () => {
   });
 });
 
+describe('an AI change clears confirmation', () => {
+  const confirmedAt = async (table: string, id: string) =>
+    (await env.DB.prepare(`SELECT confirmed_at FROM ${table} WHERE id = ?1`).bind(id).first<any>()).confirmed_at;
+
+  it('update_document and send_document on a row the person entered', async () => {
+    const { p, cookie, client } = await setup();
+    const mk = async () =>
+      (await (await api('/api/documents', post({ kind: 'invoice', clientId: client.id, issueDate: '2026-06-01', lines: [{ description: 'W', qtyHundredths: 100, unitCents: 100 }] }, cookie))).json()) as any;
+    const d1 = await mk();
+    const d2 = await mk();
+    expect(await confirmedAt('documents', d1.id)).not.toBeNull();
+    expect((await tool(p, 'update_document', { documentId: d1.id, notes: 'by ai' })).isError).toBe(false);
+    expect(await confirmedAt('documents', d1.id)).toBeNull();
+    expect((await tool(p, 'send_document', { documentId: d2.id })).isError).toBe(false);
+    expect(await confirmedAt('documents', d2.id)).toBeNull();
+    // A person's own edit keeps it confirmed.
+    const d3 = await mk();
+    await api(`/api/documents/${d3.id}`, post({ notes: 'by me' }, cookie, 'PATCH'));
+    expect(await confirmedAt('documents', d3.id)).not.toBeNull();
+  });
+
+  it('update_expense on a row the person entered', async () => {
+    const { p, cookie } = await setup();
+    const ex = (await (await api('/api/expenses', post({ expenseDate: '2026-06-01', category: 'materials', totalCents: 100 }, cookie))).json()) as any;
+    expect(await confirmedAt('expenses', ex.id)).not.toBeNull();
+    const r = await tool(p, 'update_expense', { expenseId: ex.id, sellerName: 'Changed' });
+    expect(r.isError, r.text).toBe(false);
+    expect(r.data.confirmedAt).toBeNull();
+    expect(await confirmedAt('expenses', ex.id)).toBeNull();
+  });
+
+  it('a trip changed by the AI through the service', async () => {
+    const { cookie, companyId, userId } = await setup();
+    const trip = (await (await api('/api/trips', post({ tripDate: '2026-06-01', kmTenths: 100 }, cookie))).json()) as any;
+    expect(await confirmedAt('trips', trip.id)).not.toBeNull();
+    const { updateTrip } = await import('../../src/worker/services/trips');
+    const { companyDb } = await import('../../src/worker/tenant');
+    const { loadCompany } = await import('../../src/worker/company');
+    const res = await updateTrip(companyDb(env.DB, companyId), (await loadCompany(env.DB, companyId))!, trip.id, { note: 'x' }, { actor: 'ai', userId });
+    expect(res.ok).toBe(true);
+    expect(await confirmedAt('trips', trip.id)).toBeNull();
+  });
+});
+
 describe('strict inputs', () => {
   it('create_document rejects any tax, taxRate or total field', async () => {
     const { p, client } = await setup();

@@ -6,6 +6,11 @@ export interface Actor {
   userId?: string;
 }
 
+// SQL to add to an UPDATE's SET list: a change made by the AI makes the row unconfirmed again,
+// so a person must look at it, even if they entered or confirmed it before. A fixed string, never
+// user text.
+export const aiClears = (actor: Actor): string => (actor.actor === 'ai' ? ', confirmed_at = NULL' : '');
+
 // 409 is a conflict with the record's current state (locked, has_payments, applied, ...).
 // 413 and 415 are for uploads (too large, not an accepted image). `existingId` names the record
 // a refused possible duplicate would repeat. 403 is a person-only action asked for by the AI.

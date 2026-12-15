@@ -9,7 +9,7 @@ import {
   addDays, checkDate, companyToday, isGuardError, listPaymentRows, paymentJson, type PaymentOut,
 } from './ledger';
 import { mustRegisterProblem } from './sales';
-import { conflict, fail, notFound, ok, type Actor, type Result } from './types';
+import { aiClears, conflict, fail, notFound, ok, type Actor, type Result } from './types';
 
 export type DocKind = 'quote' | 'invoice';
 export type DocStatus = 'draft' | 'sent' | 'accepted' | 'declined' | 'partial' | 'paid' | 'void';
@@ -443,7 +443,7 @@ export async function updateDocument(
         // Guard: fails the batch if the document stopped being editable since it was read.
         sql: `UPDATE documents SET status = CASE WHEN status IN (${sqlList(EDITABLE[cur.kind])}) THEN status ELSE NULL END,
            client_id = ?3, job_id = ?4, issue_date = ?5, due_date = ?6, tax_province = ?7, tax_label = ?8, tax_bp = ?9,
-           subtotal_cents = ?10, tax_cents = ?11, total_cents = ?12, notes = ?13
+           subtotal_cents = ?10, tax_cents = ?11, total_cents = ?12, notes = ?13${aiClears(actor)}
          WHERE company_id = ?1 AND id = ?2`,
         params: [id, v.clientId, v.jobId, v.issueDate, v.dueDate, v.taxProvince, v.taxLabel, v.taxBp, v.subtotalCents, v.taxCents, v.totalCents, v.notes],
       },
@@ -488,7 +488,7 @@ export async function sendDocument(
       {
         // Guard: fails the batch if the document stopped being a draft since it was read.
         sql: `UPDATE documents SET status = CASE WHEN status = 'draft' THEN ?3 ELSE NULL END,
-           tax_province = ?4, tax_label = ?5, tax_bp = ?6, subtotal_cents = ?7, tax_cents = ?8, total_cents = ?9
+           tax_province = ?4, tax_label = ?5, tax_bp = ?6, subtotal_cents = ?7, tax_cents = ?8, total_cents = ?9${aiClears(actor)}
          WHERE company_id = ?1 AND id = ?2`,
         params: [id, to, v.taxProvince, v.taxLabel, v.taxBp, v.subtotalCents, v.taxCents, v.totalCents],
       },

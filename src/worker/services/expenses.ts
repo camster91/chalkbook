@@ -7,7 +7,7 @@ import { isExpenseCategory, itcCents, receiptFlags, type ExpenseCategory } from 
 import { newId, type CompanyDb } from '../tenant';
 import { checkAmount, checkDate } from './ledger';
 import { dateFilters, jobFilter, jobProblem, optId, optText, subProblem } from './links';
-import { conflict, fail, notFound, ok, type Actor, type Result } from './types';
+import { aiClears, conflict, fail, notFound, ok, type Actor, type Result } from './types';
 
 const MAX_SELLER = 200;
 const GST_NUMBER = /^\d{9}RT\d{4}$/;
@@ -244,7 +244,7 @@ export async function updateExpense(
   await cdb.batch([
     {
       sql: `UPDATE expenses SET job_id = ?3, paid_to_contact_id = ?4, expense_date = ?5, category = ?6,
-          total_cents = ?7, tax_paid_cents = ?8, seller_name = ?9, seller_gst_number = ?10, paid_personally = ?11
+          total_cents = ?7, tax_paid_cents = ?8, seller_name = ?9, seller_gst_number = ?10, paid_personally = ?11${aiClears(actor)}
         WHERE company_id = ?1 AND id = ?2 AND removed_at IS NULL`,
       params: [
         id, v.jobId, v.paidToContactId, v.expenseDate, v.category, v.totalCents, v.taxPaidCents, v.sellerName,
