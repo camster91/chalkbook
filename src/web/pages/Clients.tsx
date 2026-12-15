@@ -11,6 +11,7 @@ import { Segment } from '../components/Segment';
 import { Tile } from '../components/Tile';
 import { useToast } from '../components/Toast';
 import { Problem, useLoad, useTitle } from '../hooks';
+import { readCsvText } from '../readCsvText';
 import type { Contact } from '../types';
 import { ContactForm } from './ContactForm';
 
@@ -102,6 +103,24 @@ interface ImportResult {
   skipped: { row: number; reason: string }[];
 }
 
+// The server's reason for a skipped row, in plain words. An unknown reason is shown as sent.
+const SKIP_REASONS: Record<string, string> = {
+  'name is required': 'the name is missing',
+  'duplicate name': 'a contact with this name is already in your list',
+  'invalid name': 'the name is too long',
+  'invalid email': 'the email address isn’t valid',
+  'invalid phone': 'the phone number is too long',
+  'invalid addressLine1': 'the first address line is too long',
+  'invalid addressLine2': 'the second address line is too long',
+  'invalid city': 'the city is too long',
+  'invalid province': 'the province isn’t a Canadian province code, like ON',
+  'invalid postalCode': 'the postal code isn’t valid',
+  'invalid type': 'the type must be client or sub',
+  'invalid country': 'the contact is outside Canada, which isn’t supported yet',
+  'invalid businessNumber': 'the business number isn’t valid',
+};
+export const skipReason = (reason: string) => SKIP_REASONS[reason] ?? reason;
+
 /** Plain words for a refused import. Nothing is imported in any of these cases. */
 function importProblem(e: unknown): string {
   if (e instanceof ApiError) {
@@ -138,7 +157,7 @@ function ImportDialog({ open, onClose, onImported }: { open: boolean; onClose: (
     }
     setBusy(true);
     try {
-      const csv = await file.text();
+      const csv = await readCsvText(file);
       const r = await api<ImportResult>('/api/contacts/import', { method: 'POST', body: { csv } });
       setResult(r);
       if (r.created > 0) onImported();
@@ -187,7 +206,7 @@ function ImportDialog({ open, onClose, onImported }: { open: boolean; onClose: (
                 <small>Rows are counted from the first row under the column names.</small>
                 <ul className="skipped">
                   {result.skipped.map((s) => (
-                    <li key={s.row}>{`Row ${s.row}: ${s.reason}`}</li>
+                    <li key={s.row}>{`Row ${s.row}: ${skipReason(s.reason)}`}</li>
                   ))}
                 </ul>
               </div>
