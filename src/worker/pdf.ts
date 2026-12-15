@@ -21,12 +21,18 @@ const COL_AMT_R = PAGE_W - M;
 
 // The standard fonts can only draw WinAnsi characters and throw on anything else. Every string
 // goes through here first: characters the font cannot draw become '?', control characters go.
-function sanitizer(font: PDFFont): (s: string) => string {
+// With `keepBreaks` (descriptions and notes, which go through wrap()) line breaks stay as '\n',
+// and '\r\n' or a lone '\r' count as one break; otherwise a break becomes a space.
+export function sanitizer(font: PDFFont): (s: string, keepBreaks?: boolean) => string {
   const ok = new Set(font.getCharacterSet());
-  return (s) => {
+  return (s, keepBreaks = false) => {
     let out = '';
-    for (const ch of s.replace(/\t/g, ' ')) {
+    for (const ch of s.replace(/\t/g, ' ').replace(/\r\n?/g, '\n')) {
       const cp = ch.codePointAt(0)!;
+      if (cp === 0x0a) {
+        out += keepBreaks ? '\n' : ' ';
+        continue;
+      }
       if (cp < 0x20 || (cp >= 0x7f && cp < 0xa0)) continue;
       out += ok.has(cp) ? ch : '?';
     }
@@ -186,7 +192,7 @@ export async function renderDocumentPdf(v: DocumentView): Promise<Uint8Array> {
   // Lines.
   tableHeader();
   for (const l of v.lines) {
-    const desc = wrap(clean(l.description), regular, SIZE, COL_DESC_W);
+    const desc = wrap(clean(l.description, true), regular, SIZE, COL_DESC_W);
     room(LEAD, true);
     right(formatQty(l.qtyHundredths), COL_QTY_R);
     right(formatCents(l.unitCents), COL_UNIT_R);
@@ -223,7 +229,7 @@ export async function renderDocumentPdf(v: DocumentView): Promise<Uint8Array> {
     room(LEAD * 2);
     text(heading, M, { font: bold });
     y -= LEAD;
-    for (const l of wrap(clean(body), regular, SIZE, PAGE_W - 2 * M)) {
+    for (const l of wrap(clean(body, true), regular, SIZE, PAGE_W - 2 * M)) {
       room(LEAD);
       text(l, M);
       y -= LEAD;

@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { renderDocumentPdf, wrap } from '../src/worker/pdf';
+import { renderDocumentPdf, sanitizer, wrap } from '../src/worker/pdf';
 import type { DocumentView } from '../src/worker/services/documents';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { loadCompany } from '../src/worker/company';
@@ -694,6 +694,17 @@ describe('pdf cost on long unbroken text', () => {
     dueDate: '2026-07-01', taxLabel: 'HST', taxBp: 1300, subtotalCents: 100, taxCents: 13, totalCents: 113,
     paidCents: 0, balanceCents: 113, notes,
     lines: Array.from({ length: lines }, () => ({ description: desc, qtyHundredths: 100, unitCents: 100, lineCents: 100 })),
+  });
+
+  it('keeps line breaks in descriptions and notes (\r\n is one break); other control characters go', async () => {
+    const font = await (await PDFDocument.create()).embedFont(StandardFonts.Helvetica);
+    const clean = sanitizer(font);
+    expect(clean('Supply\r\nInstall\nTest\u0000ed\u0007', true)).toBe('Supply\nInstall\nTested');
+    expect(wrap(clean('Supply\r\nInstall\n\nTest', true), font, 10, 300)).toEqual(['Supply', 'Install', '', 'Test']);
+    // Single-line text (names, totals) turns a break into a space instead of gluing words.
+    expect(clean('Ann\r\nClient')).toBe('Ann Client');
+    const bytes = await renderDocumentPdf(view(1, 'Part one\nPart two', 'Thanks\r\nSee you'));
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1);
   });
 
   it('wraps a 500-character unbroken description into chunks that fit the column', async () => {
