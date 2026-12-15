@@ -4,7 +4,8 @@
 // Origin), creates a company on Setup, sees the Overview, then approves an AI connection on the
 // /authorize consent page (another server-rendered form POST).
 // Then it walks the working screens: a client and a quote from the editor, convert, send, the
-// client link, a payment, an expense with a receipt photo, and a trip.
+// client link, a payment, an expense with a receipt photo, and a trip; then a job, the GST/HST
+// summary, the bookkeeper pack download, OK on an AI entry, the connect page and Admin.
 // Env: CHROME_PATH (default /usr/bin/google-chrome), E2E_PORT (default 8787),
 //   SCREENS_DIR (optional: save screenshots at 1440 and 375 px, light and dark, there).
 import { execFileSync, spawn } from 'node:child_process';
@@ -80,7 +81,9 @@ async function signInLink(email) {
 }
 
 // Client, quote, convert, send, client link, payment, expense with a receipt, trip.
-async function walkScreens(page) {
+const sql = (command) => wrangler('d1', 'execute', 'chalkbook', '--local', '--command', command);
+
+async function walkScreens(page, email) {
   const dialog = () => page.getByRole('dialog');
   const getJson = (path) => page.evaluate(async (p) => (await fetch(p)).json(), path);
 
@@ -163,13 +166,89 @@ async function walkScreens(page) {
   await page.getByText('42.5 km').first().waitFor();
   step('trip logged');
 
-  if (process.env.SCREENS_DIR) await screenshots(page, process.env.SCREENS_DIR, exp.id);
+  await page.goto(`${BASE}/jobs`);
+  await page.getByRole('button', { name: 'New job' }).click();
+  await dialog().getByLabel('Job name').fill('Basement bathroom');
+  await dialog().getByLabel('Client').selectOption({ label: 'Maple Homes' });
+  await dialog().getByRole('button', { name: 'Save job' }).click();
+  await page.getByRole('link', { name: /Basement bathroom/ }).click();
+  await page.getByRole('heading', { name: 'Basement bathroom' }).waitFor();
+  await page.getByText('Nothing on this job yet.').waitFor();
+  const jobUrl = page.url();
+  await page.goto(`${BASE}/expenses?tab=trips`);
+  await page.getByRole('button', { name: /Supplier run/ }).click();
+  await dialog().getByLabel('Job (optional)').selectOption({ label: 'Basement bathroom' });
+  await dialog().getByRole('button', { name: 'Save trip' }).click();
+  await dialog().waitFor({ state: 'detached' });
+  await page.goto(jobUrl);
+  await page.getByRole('region', { name: 'Trips' }).getByText('42.5 km').waitFor();
+  step('job added; the trip moved onto it shows on the job');
+
+  // GST/HST for the current filing period: INV-0001 is $1,200 plus $156 HST, from the server.
+  await page.goto(`${BASE}/reports?tab=hst`);
+  const hst = page.getByRole('region', { name: 'GST/HST summary' });
+  await hst.getByText('$1,200.00').waitFor();
+  await hst.getByText('$156.00').waitFor();
+  await hst.getByText('Check these numbers before you file. Sprig is a tool, not a licensed accountant.').waitFor();
+  step('GST/HST summary for the current period shows the server figures and the notice');
+
+  await page.getByRole('tab', { name: 'Bookkeeper pack' }).click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Download pack' }).click()]);
+  const zip = readFileSync(await download.path());
+  if (zip.subarray(0, 2).toString() !== 'PK' || !download.suggestedFilename().endsWith('.zip')) fail(`pack is not a zip: ${download.suggestedFilename()}`);
+  step(`bookkeeper pack downloaded (${download.suggestedFilename()}, ${zip.length} bytes)`);
+
+  // An AI entry: mark the trip and the expense as added by AI (no AI app in this test), then OK the trip.
+  const scope = `company_id = (SELECT company_id FROM users WHERE email = '${email}')`;
+  sql(`UPDATE trips SET entered_by = 'ai', confirmed_at = NULL WHERE ${scope}; UPDATE expenses SET entered_by = 'ai', confirmed_at = NULL WHERE ${scope};`);
+  await page.goto(`${BASE}/to-confirm`);
+  await page.getByRole('heading', { name: 'AI entries to check' }).waitFor();
+  await page.getByRole('button', { name: 'OK Supplier run' }).click();
+  await dialog().getByRole('button', { name: 'OK it' }).click();
+  await page.getByRole('button', { name: 'OK Supplier run' }).waitFor({ state: 'detached' });
+  await page.getByRole('link', { name: 'Home Depot' }).waitFor();
+  const left = await getJson('/api/unconfirmed');
+  if (left.length !== 1 || left[0].kind !== 'expense') fail(`unexpected unconfirmed list: ${JSON.stringify(left)}`);
+  step('AI-added trip checked and OK’d; the expense still waits');
+
+  await page.goto(`${BASE}/settings`);
+  await page.getByRole('heading', { name: 'Connect Claude or ChatGPT' }).waitFor();
+  await page.getByText(`${BASE}/mcp`, { exact: true }).waitFor();
+  step('connect section shows the MCP address');
+
+  // Admin: the first user of a fresh database is the admin; a reused local database may have older
+  // users, so make sure this one is.
+  const me = await getJson('/api/me');
+  if (!me.isAdmin) sql(`UPDATE users SET is_admin = 1 WHERE email = '${email}'`);
+  await page.goto(`${BASE}/admin`);
+  await page.getByRole('heading', { name: 'Admin', exact: true }).waitFor();
+  await page.locator('#sidebar').getByRole('link', { name: 'Admin' }).waitFor();
+  await page.getByRole('region', { name: 'Usage by company' }).getByText('Smoke Test Plumbing').first().waitFor();
+  await page.getByText('Send email from').waitFor();
+  step(`Admin opened${me.isAdmin ? ' (first user)' : ' (made admin for this run)'}; usage lists the company`);
 }
 
-async function screenshots(page, dir, expenseId) {
+async function screenshots(page, dir) {
+  const [expense] = await page.evaluate(async () => (await fetch('/api/expenses')).json());
+  const expenseId = expense.id;
   mkdirSync(dir, { recursive: true });
   const [inv] = await page.evaluate(async () => (await fetch('/api/documents?kind=invoice')).json());
+  const [job] = await page.evaluate(async () => (await fetch('/api/jobs')).json());
+  const [client] = await page.evaluate(async () => (await fetch('/api/contacts?type=client')).json());
   const shots = [
+    ['jobs', '/jobs'],
+    ['job-detail', `/jobs/${job.id}`],
+    ['clients', '/clients'],
+    ['subcontractors', '/clients?type=sub'],
+    ['client-detail', `/clients/${client.id}`],
+    ['reports-cashflow', '/reports'],
+    ['reports-hst', '/reports?tab=hst'],
+    ['reports-mileage', '/reports?tab=mileage'],
+    ['reports-subs', '/reports?tab=subs'],
+    ['reports-pack', '/reports?tab=pack'],
+    ['settings', '/settings'],
+    ['to-confirm', '/to-confirm'],
+    ['admin', '/admin'],
     ['invoices', '/invoices'],
     ['quotes', '/invoices?tab=quotes'],
     ['deposits', '/invoices?tab=deposits'],
@@ -233,7 +312,7 @@ try {
   await page.getByText('Smoke Test Plumbing').first().waitFor();
   step('company created, Overview shown');
 
-  await walkScreens(page);
+  await walkScreens(page, email);
 
   // Consent page: register a client, open /authorize signed in, press Approve.
   const REDIRECT = 'https://client.example/cb';
@@ -258,6 +337,12 @@ try {
   const back = new URL(landed);
   if (!back.searchParams.get('code') || back.searchParams.get('state') !== 'smoke') fail(`no code in ${landed}`);
   step('consent form POST accepted, redirected back with a code');
+
+  await page.goto(`${BASE}/settings`);
+  await page.getByRole('button', { name: 'Disconnect Smoke AI' }).waitFor();
+  step('the new connection is listed in Settings with Disconnect');
+
+  if (process.env.SCREENS_DIR) await screenshots(page, process.env.SCREENS_DIR);
 
   if (errors.length) fail(`page errors: ${errors.join('; ')}`);
   console.log('smoke: OK');
