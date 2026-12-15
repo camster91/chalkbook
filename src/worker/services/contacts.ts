@@ -64,6 +64,20 @@ function text(b: Record<string, unknown>, key: string): string | null | undefine
   return t === '' ? null : t;
 }
 
+// A phone number has at least three digits and nothing but phone punctuation, plus an
+// optional extension ("ext" or "x"). So "abc" is refused, "(613) 555-0100 ext. 4" is kept.
+function isPhone(t: string): boolean {
+  if ((t.match(/\d/g) ?? []).length < 3) return false;
+  return /^[\d\s()+\-./#]*$/.test(t.replace(/\b(ext|x)\b\.?/gi, ' '));
+}
+
+// Contacts are in Canada, so a postal code is A1A 1A1. "m4k1n2" is stored as "M4K 1N2";
+// anything else (like "12345") is refused.
+function tidyPostalCode(t: string): string | null {
+  const c = t.replace(/[\s-]+/g, '').toUpperCase();
+  return /^[A-Z]\d[A-Z]\d[A-Z]\d$/.test(c) ? `${c.slice(0, 3)} ${c.slice(3)}` : null;
+}
+
 const BN_PLAIN = /^\d{9}$/;
 const BN_PROGRAM = /^\d{9}[A-Z]{2}\d{4}$/;
 
@@ -94,6 +108,12 @@ export function parseContact(body: unknown, partial: boolean): Partial<Fields> |
     if (v !== undefined) (out as Record<string, unknown>)[col] = v;
   }
   if (out.email && !out.email.includes('@')) return bad('email');
+  if (out.phone && !isPhone(out.phone)) return bad('phone');
+  if (out.postal_code) {
+    const postal = tidyPostalCode(out.postal_code);
+    if (postal === null) return bad('postalCode');
+    out.postal_code = postal;
+  }
 
   if ('province' in b) {
     const p = b.province;

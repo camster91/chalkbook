@@ -115,12 +115,15 @@ function Form({ trip, onClose, onSaved, onRemoved }: { trip?: Trip; onClose: () 
             Remove
           </button>
         )}
-        <button type="button" className="sp-button sp-secondary sp-push" onClick={cancel}>
-          Cancel
-        </button>
-        <button type="submit" className="sp-button" aria-busy={busy} disabled={busy}>
-          Save trip
-        </button>
+        {/* Cancel and Save stay together, so Save never ends up alone on a line. */}
+        <div className="sp-row sp-nowrap sp-push">
+          <button type="button" className="sp-button sp-secondary" onClick={cancel}>
+            Cancel
+          </button>
+          <button type="submit" className="sp-button" aria-busy={busy} disabled={busy}>
+            Save trip
+          </button>
+        </div>
       </div>
       {trip && onRemoved && (
         <Confirm
