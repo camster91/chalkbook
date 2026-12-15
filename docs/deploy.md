@@ -124,8 +124,8 @@ Use a real phone or browser on `https://chalkbook.ca`.
 
 Do these before anyone outside your own test companies signs up.
 
-- [ ] Fill in the Turnstile site key and secret on the Admin page (a Turnstile widget with `chalkbook.ca` as the hostname). Without them, anyone can make the sign-in form email up to 5 links an hour to any address, from `chalkbook.ca`.
-- [ ] Once `https://chalkbook.ca` works (it loads, sign-in works and the AI connection works on it), turn off the second address the app is served on: add `"workers_dev": false` and `"preview_urls": false` to `wrangler.jsonc` and deploy. Until then the `*.workers.dev` address also serves the app, with its own sign-in cookie and its own AI connections; Google sign-in only works on the address whose redirect is registered. Do not do this before the domain works, or the app has no address at all.
+- [x] Fill in the Turnstile site key and secret on the Admin page (a Turnstile widget with `chalkbook.ca` as the hostname). Without them, anyone can make the sign-in form email up to 5 links an hour to any address, from `chalkbook.ca`. Done 2026-12-15: widget "Chalkbook sign-in", keys saved on Admin.
+- [x] Once `https://chalkbook.ca` works (it loads, sign-in works and the AI connection works on it), turn off the second address the app is served on: add `"workers_dev": false` and `"preview_urls": false` to `wrangler.jsonc` and deploy. Until then the `*.workers.dev` address also serves the app, with its own sign-in cookie and its own AI connections; Google sign-in only works on the address whose redirect is registered. Do not do this before the domain works, or the app has no address at all. Done 2026-12-15.
 - [ ] Fill in the "Decides" and "Backup" names in `docs/breach-plan.md`.
 - [ ] Have a lawyer read and approve the Privacy and Terms pages (`src/web/pages/Privacy.tsx`, `src/web/pages/Terms.tsx`), then remove the "draft, to be reviewed by a lawyer" notes.
 - [ ] Ask an accountant these questions and change the app if any answer is no:
