@@ -30,7 +30,7 @@ function failingEnv() {
   return Object.assign(Object.create(env), {
     EMAIL: {
       async send() {
-        throw new Error('destination address not verified: person@private.test');
+        throw Object.assign(new Error('destination address not verified: person@private.test'), { code: 'E_RECIPIENT_PLAN_RESTRICTED' });
       },
     },
   }) as typeof env;
@@ -43,7 +43,7 @@ describe('email errors', () => {
     await expect(sendEmail(e, { to: 'person@private.test', subject: 'S', text: 'secret body' })).rejects.toThrow();
     const stored = JSON.parse((await getSetting(env.DB, 'last_email_error'))!) as { at: string; message: string };
     expect(stored.at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/);
-    expect(stored.message).toContain('destination address not verified');
+    expect(stored.message).toContain('E_RECIPIENT_PLAN_RESTRICTED: destination address not verified');
     expect(stored.message).not.toContain('person@');
     expect(stored.message).toContain('private.test');
     const logged = JSON.stringify(log.mock.calls);

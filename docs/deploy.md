@@ -1,0 +1,150 @@
+# Deploy Sprig
+
+Step by step, from an empty Cloudflare account to a live app. Run every command from the repo folder (`chalkbook`). Replace `YOUR_DOMAIN` with the real address (for example `app.example.ca`); the product name and domain are not final yet.
+
+## Email: read this first
+
+Sign-in links and monthly backups go out through Cloudflare **Email Service** (the `send_email` binding named `EMAIL` in `wrangler.jsonc`). From Cloudflare's docs, read 2026-12-14:
+
+- **Sending to anyone needs Workers Paid and an onboarded sending domain.** On Workers Paid, with a domain onboarded to Email Service, the binding can send to any recipient. On Workers Free it can only send to verified destination addresses in your account, which would stop public sign-up. Sources: [Limits](https://developers.cloudflare.com/email-service/platform/limits/), [Pricing](https://developers.cloudflare.com/email-service/platform/pricing/).
+- **The binding adds no recipient limit of its own.** Sprig's binding is `"send_email": [{ "name": "EMAIL" }]`, with no `destination_address` or `allowed_destination_addresses`, so leave it like that. Source: [Send bindings](https://developers.cloudflare.com/email-service/configuration/send-bindings/).
+- **The domain must use Cloudflare DNS and be onboarded** (dashboard: Compute > Email Service > Email Sending > Onboard Domain). Cloudflare adds an MX and an SPF record on `cf-bounce.YOUR_DOMAIN`, a DKIM record on `cf-bounce._domainkey.YOUR_DOMAIN`, and a DMARC record on `_dmarc.YOUR_DOMAIN` (`p=reject`), but only if you have no DMARC record already. Source: [Send emails, get started](https://developers.cloudflare.com/email-service/get-started/send-emails/).
+- **Cost:** 3,000 emails a month are included with Workers Paid, then $0.35 USD per 1,000. Source: [Pricing](https://developers.cloudflare.com/email-service/platform/pricing/).
+- **Limits:** 25 MiB per email including attachments (Sprig attaches backups only up to 5 MB, larger ones get a link), 50 recipients per email. New accounts start with a small daily quota that grows over time; when it is hit the send fails with `E_DAILY_LIMIT_EXCEEDED`. Source: [Limits](https://developers.cloudflare.com/email-service/platform/limits/).
+- **It is marked Beta** in Cloudflare's docs. Source: [Workers API](https://developers.cloudflare.com/email-service/api/send-emails/workers-api/).
+
+So it is **not a blocker** on Workers Paid. If sending ever fails, the error (with its code, like `E_RECIPIENT_PLAN_RESTRICTED` or `E_SENDER_DOMAIN_NOT_AVAILABLE`) shows under "Last email error" on the Admin page, and the sign-in page tells the person the email could not be sent. If Email Service ever stops fitting, the alternative is an email API (for example Postmark or Resend) whose key goes on the Admin page; that is not built.
+
+## 1. Before you start
+
+- A Cloudflare account on **Workers Paid** ($5 USD a month).
+- `YOUR_DOMAIN`'s zone on Cloudflare DNS (the domain itself, like `example.ca`, added to the account).
+- Node 22 or newer, then in the repo folder:
+
+```sh
+npm ci
+npx wrangler login
+npx wrangler whoami
+```
+
+## 2. Create the database, receipt storage and OAuth store
+
+Cloudflare has no Canada region for D1 or R2. Use the eastern North America hint (`enam`). Do not say anywhere that data is hosted in Canada.
+
+```sh
+npx wrangler d1 create chalkbook --location enam
+npx wrangler r2 bucket create chalkbook-receipts --location enam
+npx wrangler kv namespace create OAUTH_KV
+```
+
+Each command prints an id. Paste two of them into `wrangler.jsonc`, replacing `TO_BE_SET_AT_DEPLOY`:
+
+- `d1_databases[0].database_id`: the id from `d1 create`.
+- `kv_namespaces[0].id`: the id from `kv namespace create`.
+
+The R2 bucket needs no id (it is found by its name, `chalkbook-receipts`).
+
+## 3. Add the domain to the Worker
+
+In `wrangler.jsonc`, add this line at the top level (next to `"triggers"`):
+
+```jsonc
+"routes": [{ "pattern": "YOUR_DOMAIN", "custom_domain": true }],
+```
+
+Wrangler creates the DNS record and certificate on deploy. (Or attach it later in the dashboard: Workers & Pages > chalkbook > Settings > Domains & Routes > Add > Custom domain.)
+
+## 4. Set up email sending
+
+1. Dashboard: Compute > Email Service > Email Sending > **Onboard Domain**, pick the zone for `YOUR_DOMAIN`, Done.
+2. Wait until it shows as ready (the DNS records above are added for you).
+3. Pick the "from" address, for example `noreply@YOUR_DOMAIN`. It must be on the onboarded domain.
+
+## 5. Create the tables and the first settings
+
+```sh
+npx wrangler d1 migrations apply chalkbook --remote
+```
+
+Sign-in by email needs the "from" address before anyone can sign in, and the Admin page needs a sign-in. So set the first two settings straight in the database:
+
+```sh
+npx wrangler d1 execute chalkbook --remote --command "INSERT OR REPLACE INTO settings (key, value) VALUES ('email_from', 'noreply@YOUR_DOMAIN'), ('app_url', 'https://YOUR_DOMAIN');"
+```
+
+## 6. Check and deploy
+
+```sh
+npx tsc --noEmit
+npx vitest run
+npx vite build
+npx wrangler deploy --dry-run --outdir /tmp/wcheck
+npx wrangler deploy
+```
+
+`npx vite build` must run before `wrangler deploy`: the Worker serves the built app from `dist/web`.
+
+## 7. Become the admin
+
+The **first person to sign in becomes the admin**. Do it straight after the deploy, before you share the address.
+
+1. Open `https://YOUR_DOMAIN`, enter your email, open the link, press Sign in.
+2. Set up your company (or skip it and go to `https://YOUR_DOMAIN/admin`).
+3. On the Admin page, fill in and save:
+   - **Send email from** (`email_from`): already set in step 5, check it.
+   - **App address** (`app_url`): `https://YOUR_DOMAIN`, already set, check it.
+   - **Support email** (`support_email`): shown on sign-in, Settings, Privacy and Terms.
+   - **Privacy contact email** (`privacy_contact_email`): shown on the Privacy page.
+   - Optional **Google client ID and secret**: in Google Cloud Console make an OAuth client (Web application) with the redirect address `https://YOUR_DOMAIN/api/auth/google/callback`.
+   - Optional **Turnstile site key and secret**: from Cloudflare Turnstile, with `YOUR_DOMAIN` as the hostname.
+   - **Changes per company per hour** (`write_limit_per_hour`): blank means 300.
+4. Fill in the names in `docs/breach-plan.md` ("Decides" and "Backup").
+
+## 8. Live check (do all of it)
+
+Use a real phone or browser on `https://YOUR_DOMAIN`.
+
+- [ ] Sign in by email link (check that the email arrives, and its spam score looks normal).
+- [ ] Create a company.
+- [ ] Create an invoice, mark it sent, record a payment; it shows Paid.
+- [ ] Add an expense with a receipt photo, open the photo again.
+- [ ] Reports: the GST/HST summary for this period shows the numbers and the notice.
+- [ ] Reports: download the bookkeeper pack and open the zip.
+- [ ] Overpayment race: open the same sent invoice in two tabs and record a payment for the full balance in both at once. One saves; the other says the payment is more than the balance (`over_balance`), not a server error. Also create two invoices quickly one after the other: they get different numbers. (This proves the live D1 error text matches what the code expects.)
+- [ ] Monthly backup: have one company with under 5 MB of receipts and one with over 5 MB. To run the backup now, change the first cron in `wrangler.jsonc` to a time about 5 minutes ahead in UTC (for example `"40 15 * * *"`), deploy, wait for it, then put `"0 13 1 * *"` back and deploy again. The small company gets the zip attached; the large one gets a download link. Check both emails arrive, and that "Last email error" on Admin says None recorded. (A company already backed up this month is skipped.)
+- [ ] AI connection: in Claude, add a custom connector with the address `https://YOUR_DOMAIN/mcp`, sign in, Approve. Then ask: "Add a $56.50 Home Depot receipt for materials dated today, then show my HST summary for this quarter". Expect the expense in Sprig with the "Added by AI" badge, and the summary saying 1 unconfirmed entry. Connections are tied to the address they were made on: if the domain changes, reconnect.
+- [ ] Open `https://YOUR_DOMAIN/privacy` and `/terms` signed out. On a phone, "Add to Home Screen" shows the Sprig icon and opens without the browser bar.
+
+## Undo a bad deploy
+
+```sh
+npx wrangler deployments list
+npx wrangler rollback            # back to the previous version
+npx wrangler rollback VERSION_ID # or a chosen one from the list
+```
+
+A rollback changes the code only. It does not undo database migrations or data. To get the database back to an earlier time, use D1 Time Travel (keeps 30 days on Workers Paid):
+
+```sh
+npx wrangler d1 time-travel info chalkbook
+npx wrangler d1 time-travel restore chalkbook --timestamp=2026-12-14T12:00:00Z
+```
+
+## Logs
+
+- Live: `npx wrangler tail chalkbook`
+- Saved: dashboard, Workers & Pages > chalkbook > Observability (logs are on in `wrangler.jsonc`).
+- Failed emails also show on the Admin page under "Last email error".
+
+## Scheduled jobs (crons)
+
+Set in `wrangler.jsonc`, `triggers.crons`, times in UTC:
+
+- `0 13 1 * *`: monthly backup email to every company, on the 1st at 13:00 UTC.
+- `0 8 * * *`: daily, erases receipt photos of expenses removed more than 30 days ago.
+
+## Costs
+
+- Workers Paid: $5 USD a month. It includes Email Service sending (3,000 emails a month, then $0.35 USD per 1,000).
+- D1, R2 and KV: the included amounts on Workers Paid and R2's free tier are likely enough at the start (a few companies with receipt photos). Check Billing in the dashboard after the first month.
+- Sign-in emails count: about one email per sign-in, plus one backup email per company each month.

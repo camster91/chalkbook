@@ -23,7 +23,9 @@ const domainOf = (to: string) => to.slice(to.lastIndexOf('@') + 1);
 // A failed send is logged (recipient's domain and the error only, never the body or the
 // address) and stored as `last_email_error` ({ at, message }) for the admin page, then rethrown.
 async function recordFailure(env: Env, to: string, err: unknown): Promise<void> {
-  const message = hideAddresses(err instanceof Error ? err.message : String(err)).slice(0, 300);
+  // Email Service errors carry a code like E_RECIPIENT_PLAN_RESTRICTED; keep it in front.
+  const code = typeof (err as { code?: unknown })?.code === 'string' ? `${(err as { code: string }).code}: ` : '';
+  const message = hideAddresses(code + (err instanceof Error ? err.message : String(err))).slice(0, 300);
   console.error('email send failed', { toDomain: domainOf(to), error: message });
   try {
     await setSetting(env.DB, 'last_email_error', JSON.stringify({ at: new Date().toISOString(), message }));
