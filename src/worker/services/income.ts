@@ -5,13 +5,14 @@
 //   counts once it is applied (it is then a payment on an invoice); a held deposit counts nowhere.
 //   A $0 invoice has no payments, so a total of 0 adds nothing.
 // - GST/HST collected: payment amount minus that share.
-// - Costs before tax: the expense total minus the GST/HST paid on it, when that tax can be
-//   claimed back (the company is registered on the expense date). Otherwise the tax is a real cost
-//   and the whole total counts.
+// - Costs before tax: the expense total minus the GST/HST that can be claimed back on it (the
+//   company is registered on the expense date; meals: half the tax, rounded half up, as itcCents).
+//   The rest of the tax is a real cost and counts.
 // - Profit: income before tax minus costs before tax.
 //
-// Removed payments and expenses never count. Values stay far inside SQLite's 64-bit integers for
-// any invoice below about $30 million (amount x subtotal x 2 < 9.2e18).
+// Removed payments and expenses never count. Values stay far inside SQLite's 64-bit integers:
+// documents and payments are capped at $10 million (ledger.ts MAX_AMOUNT_CENTS), and
+// amount x subtotal x 2 stays below 9.2e18 for anything under about $30 million.
 import type { CompanyRow } from '../company';
 import type { CompanyDb } from '../tenant';
 
@@ -22,11 +23,13 @@ export const preTaxPayment = (p: string, d: string) =>
 
 /** SQL: the pre-tax cost of expense `e`; `fromParam` is the ?N holding claimableFrom(company). */
 export const preTaxExpense = (e: string, fromParam: string) =>
-  `(${e}.total_cents - CASE WHEN ${e}.expense_date >= ${fromParam} THEN ${e}.tax_paid_cents ELSE 0 END)`;
+  `(${e}.total_cents - CASE WHEN ${e}.expense_date < ${fromParam} THEN 0
+     WHEN ${e}.category = 'meals' THEN (${e}.tax_paid_cents + 1) / 2 ELSE ${e}.tax_paid_cents END)`;
 
-/** The first date tax paid on expenses can be claimed back; a date no expense reaches when not registered. */
+/** The first date tax paid on expenses can be claimed back; a date no expense reaches when not
+ * registered. A registered company with no date on file is taxed throughout (as taxable() says). */
 export const claimableFrom = (company: Pick<CompanyRow, 'gst_registered' | 'gst_registered_from'>) =>
-  company.gst_registered === 1 && company.gst_registered_from ? company.gst_registered_from : '9999-12-31';
+  company.gst_registered !== 1 ? '9999-12-31' : (company.gst_registered_from ?? '0000-01-01');
 
 /** The same rule in TypeScript, for tests and one-off sums: round half up of amount x subtotal / total. */
 export function preTaxShare(amountCents: number, subtotalCents: number, totalCents: number): number {

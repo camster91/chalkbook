@@ -231,7 +231,7 @@ describe('Year end report', () => {
     const y = await j(res);
     expect(y).toMatchObject({
       year: 2026, from: '2026-01-01', to: '2026-12-31',
-      incomeCents: 300_000, taxCollectedCents: 39_000, expensesCents: 80_000, profitCents: 220_000,
+      incomeCents: 300_000, taxInPaymentsCents: 39_000, expensesCents: 80_000, profitCents: 220_000,
       mileage: { kmTenths: 605 },
       subs: [{ name: 'Mike Drywall', totalCents: 80_000, needsSlip: true }],
       unconfirmedCount: 0,

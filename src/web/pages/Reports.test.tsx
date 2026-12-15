@@ -9,7 +9,7 @@ const NOTICE = 'Check these numbers before you file. Chalkbook is a tool, not a 
 const PERIOD = { from: '2026-10-01', to: '2026-12-31', dueDate: '2027-01-31' };
 const urls: string[] = [];
 const YEAR = {
-  year: 2026, from: '2026-01-01', to: '2026-12-31', incomeCents: 300000, taxCollectedCents: 39000, expensesCents: 80000,
+  year: 2026, from: '2026-01-01', to: '2026-12-31', incomeCents: 300000, taxInPaymentsCents: 39000, expensesCents: 80000,
   profitCents: 220000, mileage: { year: 2026, kmTenths: 605, valueCents: 4417, rateYear: 2026, firstCents: 73, afterCents: 67 },
   subs: [{ contactId: 's1', name: 'Mike Drywall', totalCents: 80000, totalExTaxCents: 80000, needsSlip: true }],
   unconfirmedCount: 0, beforeBooksStart: false,
@@ -89,6 +89,8 @@ describe('Reports: two tabs', () => {
     expect(screen.getByText('Income before tax')).toBeTruthy();
     expect(screen.getByText('$2,200.00')).toBeTruthy();
     expect(screen.getByText('$390.00')).toBeTruthy();
+    // Cash basis, named so it is not mistaken for the GST/HST summary's figure (by invoice date).
+    expect(screen.getByText('GST/HST in payments received (not yours to keep)')).toBeTruthy();
     expect(screen.getByText('60.5 km')).toBeTruthy();
     expect(screen.getByText('$44.17')).toBeTruthy();
     expect(screen.getByText('Mike Drywall')).toBeTruthy();

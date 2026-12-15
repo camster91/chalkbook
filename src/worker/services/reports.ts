@@ -83,7 +83,9 @@ export interface YearReport {
   to: string;
   // Before tax (income.ts).
   incomeCents: number;
-  taxCollectedCents: number;
+  // The GST/HST part of payments received in the year (cash basis). Not the GST/HST summary's
+  // taxCollectedCents, which counts tax on invoices by issue date.
+  taxInPaymentsCents: number;
   expensesCents: number;
   profitCents: number;
   mileage: TripSummary;
@@ -110,7 +112,7 @@ export async function yearReport(cdb: CompanyDb, company: CompanyRow, query: Que
   return ok({
     year: Number(y), from, to,
     incomeCents: income.incomeCents,
-    taxCollectedCents: income.taxCollectedCents,
+    taxInPaymentsCents: income.taxCollectedCents,
     expensesCents,
     profitCents: income.incomeCents - expensesCents,
     mileage: mileage.value,

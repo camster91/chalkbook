@@ -6,7 +6,7 @@ import { taxable } from '../tax/eligibility';
 import { rateFor, type Province } from '../tax/rates';
 import { newId, type CompanyDb } from '../tenant';
 import {
-  addDays, checkDate, companyToday, isGuardError, listPaymentRows, paymentJson, statusStatement, type PaymentOut,
+  addDays, checkDate, MAX_AMOUNT_CENTS, companyToday, isGuardError, listPaymentRows, paymentJson, statusStatement, type PaymentOut,
 } from './ledger';
 import { applyStatements, getDepositRow, heldDeposits, type DepositOut, type DepositRow } from './deposits';
 import { mustRegisterProblem } from './sales';
@@ -381,7 +381,7 @@ async function checkInput(cdb: CompanyDb, company: CompanyRow, b: Record<string,
 
   try {
     const totals = documentTotals(lines, taxBp);
-    if (!Number.isSafeInteger(totals.totalCents)) return bad('lines', 'too_large');
+    if (!Number.isSafeInteger(totals.totalCents) || totals.totalCents > MAX_AMOUNT_CENTS) return bad('lines', 'too_large');
     return {
       kind, clientId: b.clientId, jobId, issueDate, dueDate, notes,
       lines: lines.map((l) => ({ ...l, lineCents: lineCents(l.qtyHundredths, l.unitCents) })),

@@ -232,7 +232,7 @@ interface YearReport {
   from: string;
   to: string;
   incomeCents: number;
-  taxCollectedCents: number;
+  taxInPaymentsCents: number;
   expensesCents: number;
   profitCents: number;
   mileage: { year: number; kmTenths: number; valueCents: number; rateYear: number; firstCents: number; afterCents: number };
@@ -284,8 +284,8 @@ function YearEnd() {
                 <dd className="sp-num">{formatCents(Math.abs(d.profitCents))}</dd>
               </div>
               <div>
-                <dt>GST/HST collected (not yours to keep)</dt>
-                <dd className="sp-num">{formatCents(d.taxCollectedCents)}</dd>
+                <dt>GST/HST in payments received (not yours to keep)</dt>
+                <dd className="sp-num">{formatCents(d.taxInPaymentsCents)}</dd>
               </div>
             </dl>
           </section>

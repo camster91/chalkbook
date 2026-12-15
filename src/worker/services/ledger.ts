@@ -17,8 +17,13 @@ export function checkDate(v: unknown, field: string): string | Fail {
   return v;
 }
 
+// $10 million: the most one invoice, payment, deposit or expense can be. Keeps the pre-tax income
+// sums (income.ts) inside SQLite's 64-bit integers.
+export const MAX_AMOUNT_CENTS = 1_000_000_000;
+
 export function checkAmount(v: unknown, field = 'amountCents'): number | Fail {
   if (typeof v !== 'number' || !Number.isSafeInteger(v) || v <= 0) return bad(field);
+  if (v > MAX_AMOUNT_CENTS) return bad(field, 'too_large');
   return v;
 }
 
