@@ -436,7 +436,14 @@ export async function updateDocument(
   };
   const v = await checkInput(cdb, company, merged);
   if (isFail(v)) return fail(v);
-  const before = await getDocument(cdb, company, id, now);
+  const oldLines = await getLines(cdb, id);
+  // The audit keeps the same fields as auditView, never the public link token.
+  const before = auditView({
+    kind: cur.kind, clientId: cur.client_id, jobId: cur.job_id, issueDate: cur.issue_date, dueDate: cur.due_date,
+    notes: cur.notes, taxProvince: cur.tax_province, taxLabel: cur.tax_label, taxBp: cur.tax_bp,
+    subtotalCents: cur.subtotal_cents, taxCents: cur.tax_cents, totalCents: cur.total_cents,
+    lines: oldLines.map(lineJson), number: cur.number, status: cur.status,
+  });
   try {
     await cdb.batch([
       {
@@ -451,7 +458,7 @@ export async function updateDocument(
       ...lineStatements(id, v.lines),
       auditStatement({
         ...actor, entity: 'document', entityId: id, action: 'update',
-        before: before.ok ? before.value : undefined, after: auditView({ ...v, number: cur.number, status: cur.status }),
+        before, after: auditView({ ...v, number: cur.number, status: cur.status }),
       }),
     ]);
   } catch (e) {

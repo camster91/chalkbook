@@ -510,6 +510,31 @@ describe('audit', () => {
     expect(seen).toEqual(['q:create', 'q:update', 'q:send', 'q:convert', 'i:create', 'i:send', 'i:void']);
     expect(rows.every((r) => r.actor === 'user')).toBe(true);
   });
+
+  it('no audit row ever holds the public link token', async () => {
+    const { cookie, companyId } = await signUp();
+    const client = await newClient(cookie);
+    const { body: q } = await newDoc(cookie, client.id, { kind: 'quote' });
+    await api(`/api/documents/${q.id}`, patch({ notes: 'x' }, cookie));
+    await api(`/api/documents/${q.id}/send`, act(cookie));
+    const inv = await j(await api(`/api/documents/${q.id}/convert`, act(cookie)));
+    await api(`/api/documents/${inv.id}`, patch({ notes: 'y' }, cookie));
+    await api(`/api/documents/${inv.id}/send`, act(cookie));
+    const { body: p } = await pay(cookie, inv.id, 100);
+    await api(`/api/payments/${p.id}`, del(cookie));
+    await api(`/api/payments/${p.id}/restore`, act(cookie));
+    await api(`/api/payments/${p.id}`, del(cookie));
+    await api(`/api/documents/${inv.id}/void`, act(cookie));
+    const tokens = (await env.DB.prepare(`SELECT public_token FROM documents WHERE company_id = ?1`).bind(companyId).all<Json>()).results.map((r) => r.public_token);
+    expect(tokens).toHaveLength(2);
+    const all = (await env.DB.prepare(`SELECT before_json, after_json FROM audit_log WHERE company_id = ?1`).bind(companyId).all<Json>()).results;
+    expect(all.length).toBeGreaterThan(8);
+    for (const r of all) {
+      const text = `${r.before_json ?? ''} ${r.after_json ?? ''}`;
+      expect(text).not.toMatch(/publicToken|public_token/);
+      for (const t of tokens) expect(text).not.toContain(t);
+    }
+  });
 });
 
 describe('tenant isolation', () => {
