@@ -6,7 +6,9 @@
 //   moves the registration date or turns registration off, the tax the client paid stays in.
 // - Tax claimed back: itcCents() on each non-removed expense dated in the period, only where tax
 //   applied on its date (see eligibility.ts).
-// - Not registered: only invoices sent with tax count (see above); nothing is claimed back. Quick Method or sales with no GST/HST: zeros, not supported.
+// - Not registered: sales are every counted invoice in the period (no tax on them, so nothing to
+//   file); tax collected only from invoices sent with tax (see above); nothing is claimed back.
+// - Quick Method or sales with no GST/HST: zeros, not supported.
 // - unconfirmedCount: how many of the counted invoices and expenses an AI added and no person
 //   has confirmed yet. It is reported in every case.
 import type { CompanyRow } from '../company';
@@ -55,9 +57,9 @@ export async function hstSummary(cdb: CompanyDb, company: CompanyRow, from: stri
 
   // Sales count from the registration date: invoices before it carry no tax and belong to no
   // return. A period that straddles the date starts there. An invoice that does carry tax counts
-  // wherever it falls (?4 is a date no invoice reaches when not registered).
+  // wherever it falls. Not registered: every counted invoice in the period is a sale.
   const reg = company.gst_registered_from;
-  const salesFrom = !registered ? '9999-12-31' : reg !== null && reg > from ? reg : from;
+  const salesFrom = registered && reg !== null && reg > from ? reg : from;
   const sales = await cdb.first<{ sales: number; tax: number }>(
     `SELECT COALESCE(SUM(CASE WHEN issue_date >= ?4 THEN subtotal_cents WHEN tax_cents > 0 THEN subtotal_cents ELSE 0 END), 0) AS sales,
             COALESCE(SUM(tax_cents), 0) AS tax FROM documents

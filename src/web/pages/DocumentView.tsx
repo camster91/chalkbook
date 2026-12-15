@@ -367,7 +367,11 @@ function PaymentForm({ d, onClose, onPaid }: { d: Doc; onClose: () => void; onPa
       onClose();
     } catch (err) {
       if (err instanceof ApiError && err.error === 'over_balance') setErrors({ amount: 'That is more than the balance left on this invoice.' });
-      else if (err instanceof ApiError && err.field === 'paidDate') setErrors({ date: 'Enter a valid date.' });
+      // Usually another tab or person paid it first; reload so the page shows it.
+      else if (err instanceof ApiError && err.error === 'invalid_status') {
+        setProblem('This invoice was already paid or voided, so no payment was saved.');
+        onPaid();
+      } else if (err instanceof ApiError && err.field === 'paidDate') setErrors({ date: 'Enter a valid date.' });
       else setProblem(errorMessage(err));
     } finally {
       setBusy(false);
