@@ -166,24 +166,20 @@ try {
   const m = await page.locator('#main').boundingBox();
   await save('overview.png', await page.screenshot({ clip: { x: m.x - 12, y: m.y + 20, width: m.width + 24, height: 664 } }));
 
-  // Snap receipt on a phone, filled in but not saved.
+  // Snap receipt on a phone, filled in but not saved (no photo chosen yet, so the first-time "Receipt photo" label shows).
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, storageState: await context.storageState() });
   const p = await phone.newPage();
   await p.emulateMedia({ colorScheme: 'light' });
   await p.goto(`${BASE}/expenses`);
   await p.getByRole('button', { name: 'Snap receipt' }).click();
   const f = dialog(p);
-  await f.getByLabel('Receipt photo').setInputFiles({ name: 'receipt.jpg', mimeType: 'image/jpeg', buffer: receiptJpg });
-  await f.getByAltText('The receipt you chose').waitFor();
   await f.getByLabel('Total paid (CAD)').fill('904.00');
   await f.getByLabel('GST/HST paid').fill('104.00');
   await f.getByLabel('Category').selectOption('subcontractors');
   await f.getByLabel('Paid to (subcontractor)').selectOption({ label: 'Marco Rossi Drywall' });
-  // First-time wording: the label only turns to "Replace" once a photo is picked, which reads oddly in a promo shot.
-  await p.evaluate(() => document.querySelectorAll('label, span').forEach((n) => n.children.length === 0 && n.textContent === 'Replace receipt photo' && (n.textContent = 'Receipt photo')));
   await unfocus(p);
   await p.waitForTimeout(500);
-  await save('receipt.png', await p.screenshot({ clip: { x: 0, y: 0, width: 390, height: 745 } }));
+  await save('receipt.png', await p.screenshot({ clip: { x: 0, y: 0, width: 390, height: 700 } }));
   await phone.close();
 
   // Share image, 1200 x 630.

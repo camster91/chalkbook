@@ -14,7 +14,7 @@ describe('static home page', () => {
   it('says AI entries are marked for checking, not that they wait', () => {
     expect(html).toContain('Anything the AI adds is marked for you to check before you file.');
     expect(html).not.toContain('Nothing counts until you confirm');
-    expect(html).toContain('<strong>AI entries</strong>');
+    expect(html).toContain('<strong>AI entries to check</strong>');
     expect(html).toContain('<li>Charge PST or QST</li>');
   });
 
