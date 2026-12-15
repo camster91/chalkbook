@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CompanyContext } from '../company';
 import { DocumentEditor } from './DocumentEditor';
 import { DocumentView } from './DocumentView';
 
@@ -19,15 +20,30 @@ const doc = {
 };
 
 let posted: { url: string; method: string; body: unknown }[] = [];
+const NOTICE = 'Sprig does not handle PST or QST yet. Only GST is calculated.';
+let clients: unknown[] = [client];
+let jobs: unknown[] = [];
+
+function renderInCompany(province: string) {
+  return render(
+    <MemoryRouter>
+      <CompanyContext.Provider value={{ name: 'Co', province, timeZone: 'America/Toronto' } as never}>
+        <DocumentEditor open kind="invoice" onClose={() => {}} />
+      </CompanyContext.Provider>
+    </MemoryRouter>,
+  );
+}
 
 beforeEach(() => {
   posted = [];
+  clients = [client];
+  jobs = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const path = url.split('?')[0];
     const method = init?.method ?? 'GET';
     if (method !== 'GET') posted.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-    if (path === '/api/contacts') return json(200, [client]);
-    if (path === '/api/jobs') return json(200, []);
+    if (path === '/api/contacts') return json(200, clients);
+    if (path === '/api/jobs') return json(200, jobs);
     if (path === '/api/documents' && method === 'POST') return json(201, doc);
     if (path === '/api/documents/d1' || path === '/api/documents/d2') return json(200, docFor(path));
     return json(200, []);
@@ -70,15 +86,37 @@ describe('DocumentEditor', () => {
   });
 
   it('shows the GST-only notice for a company in BC', async () => {
-    const { CompanyContext } = await import('../company');
-    render(
-      <MemoryRouter>
-        <CompanyContext.Provider value={{ name: 'Coast Co', province: 'BC', timeZone: 'America/Vancouver' } as never}>
-          <DocumentEditor open kind="invoice" onClose={() => {}} />
-        </CompanyContext.Provider>
-      </MemoryRouter>,
-    );
-    expect(screen.getByText('Sprig does not handle PST or QST yet. Only GST is calculated.')).toBeTruthy();
+    renderInCompany('BC');
+    expect(screen.getByText(NOTICE)).toBeTruthy();
+  });
+
+  it('follows the tax province like the server: job, then client, then company', async () => {
+    clients = [
+      { ...client, id: 'c1', name: 'Maple Homes', province: 'ON' },
+      { ...client, id: 'c2', name: 'Coast Cafe', province: 'BC' },
+      { ...client, id: 'c3', name: 'Plain Co', province: null },
+    ];
+    jobs = [{ id: 'j1', name: 'Quebec cabin', clientId: 'c1', province: 'QC', status: 'active', profitCents: 0 }];
+    // An Ontario company: a BC client means GST only.
+    renderInCompany('ON');
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Coast Cafe' })).toBeTruthy());
+    expect(screen.queryByText(NOTICE)).toBeNull();
+    fireEvent.change(screen.getByLabelText('Client'), { target: { value: 'c2' } });
+    expect(screen.getByText(NOTICE)).toBeTruthy();
+    // An Ontario client: HST, no notice; its job in Quebec: GST only again.
+    fireEvent.change(screen.getByLabelText('Client'), { target: { value: 'c1' } });
+    expect(screen.queryByText(NOTICE)).toBeNull();
+    fireEvent.change(screen.getByLabelText('Job (optional)'), { target: { value: 'j1' } });
+    expect(screen.getByText(NOTICE)).toBeTruthy();
+    // A client with no province falls back to the company's.
+    fireEvent.change(screen.getByLabelText('Client'), { target: { value: 'c3' } });
+    expect(screen.queryByText(NOTICE)).toBeNull();
+    cleanup();
+    // A BC company billing an Ontario client charges HST: no GST-only notice.
+    renderInCompany('BC');
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Maple Homes' })).toBeTruthy());
+    fireEvent.change(screen.getByLabelText('Client'), { target: { value: 'c1' } });
+    expect(screen.queryByText(NOTICE)).toBeNull();
   });
 });
 
@@ -105,6 +143,18 @@ describe('DocumentView', () => {
     expect(screen.getByRole('button', { name: 'Copy client link' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Download PDF' }).getAttribute('href')).toBe('/api/documents/d2/pdf');
     expect(screen.getAllByText('$113.01').length).toBeGreaterThan(0);
+  });
+
+  it('shows the GST-only notice by the document’s own tax province', async () => {
+    sentDoc = { ...doc, id: 'd2', status: 'sent', displayStatus: 'Pending', taxProvince: 'BC', taxLabel: 'GST', taxBp: 500 };
+    renderView('d2');
+    await waitFor(() => expect(screen.getByRole('heading', { name: /INV-0007/ })).toBeTruthy());
+    expect(screen.getByText(NOTICE)).toBeTruthy();
+    cleanup();
+    sentDoc = { ...doc, id: 'd2', status: 'sent', displayStatus: 'Pending', taxProvince: 'ON' };
+    renderView('d2');
+    await waitFor(() => expect(screen.getByRole('heading', { name: /INV-0007/ })).toBeTruthy());
+    expect(screen.queryByText(NOTICE)).toBeNull();
   });
 
   it('Void asks first, naming what will happen, then voids', async () => {

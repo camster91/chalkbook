@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { APP_NAME } from '../../shared/brand';
+import { GST_ONLY_NOTICE } from '../../shared/notices';
 import { api, ApiError, errorMessage } from '../api';
 import { todayFor, useCompany } from '../company';
 import { AiBadge, StatusBadge } from '../components/Badge';
@@ -14,6 +15,7 @@ import { useToast } from '../components/Toast';
 import { longDate } from '../dates';
 import { Problem, unconfirmed, useLoad, useTitle } from '../hooks';
 import { METHOD_LABELS } from '../labels';
+import { isGstOnly } from '../provinces';
 import { formatCents, parseDollars } from '../money';
 import { centsToInput, formatDecimal, type Doc, type Payment } from '../types';
 import { DocumentEditor, SavedTotals } from './DocumentEditor';
@@ -194,6 +196,7 @@ export function DocumentView() {
         </section>
 
         <aside className="sp-stack">
+          {isGstOnly(d.taxProvince) && <Notice tone="warning">{GST_ONLY_NOTICE}</Notice>}
           <SavedTotals d={d} />
           {isInvoice && d.status !== 'draft' && d.status !== 'void' && (
             <dl className="sp-panel totals">

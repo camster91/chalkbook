@@ -37,6 +37,34 @@ describe('shrinkImage', () => {
     expect(close).toHaveBeenCalled();
   });
 
+  it('retries once without options when the browser rejects imageOrientation with a TypeError', async () => {
+    const calls: unknown[][] = [];
+    vi.stubGlobal('createImageBitmap', vi.fn(async (...args: unknown[]) => {
+      calls.push(args);
+      if (args.length > 1) throw new TypeError('imageOrientation not supported');
+      return { width: 2000, height: 1000, close() {} };
+    }));
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => ({ drawImage() {} }) as never);
+    let size = [0, 0];
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (this: HTMLCanvasElement, cb) {
+      size = [this.width, this.height];
+      cb(new Blob(['x'], { type: 'image/jpeg' }));
+    });
+    const blob = await shrinkImage(new File(['raw'], 'r.jpg', { type: 'image/jpeg' }));
+    expect(blob.type).toBe('image/jpeg');
+    expect(size).toEqual([1600, 800]);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toHaveLength(1);
+  });
+
+  it('a TypeError on the retry too is unreadable_image', async () => {
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => {
+      throw new TypeError('nope');
+    }));
+    await expect(shrinkImage(new File(['x'], 'x.jpg'))).rejects.toThrow('unreadable_image');
+    expect(vi.mocked(createImageBitmap)).toHaveBeenCalledTimes(2);
+  });
+
   it('rejects a file the browser cannot read as an image', async () => {
     vi.stubGlobal('createImageBitmap', vi.fn(async () => {
       throw new Error('decode');

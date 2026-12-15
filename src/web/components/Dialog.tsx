@@ -46,12 +46,18 @@ export function Dialog({
       className={`sp-dialog${full ? ' compose' : ''}`}
       aria-labelledby={titleId}
       style={wide && !full ? { width: 'min(620px,92vw)' } : undefined}
+      // React passes cancel up the component tree, so a nested dialog's Escape would close its
+      // parent dialogs too; stop it here so only the topmost dialog closes.
       onCancel={(e) => {
         e.preventDefault();
+        e.stopPropagation();
         onClose();
       }}
       onClick={(e) => {
-        if (e.target === ref.current) onClose();
+        if (e.target === ref.current) {
+          e.stopPropagation();
+          onClose();
+        }
       }}
     >
       <div className="dialog-head">

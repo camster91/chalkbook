@@ -29,6 +29,7 @@ export interface Doc {
   jobId: string | null;
   issueDate: string;
   dueDate: string | null;
+  taxProvince: string;
   taxLabel: string;
   taxBp: number;
   subtotalCents: number;

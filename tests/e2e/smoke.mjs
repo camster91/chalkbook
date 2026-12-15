@@ -138,6 +138,23 @@ async function walkScreens(page) {
   if (type !== 'image/jpeg') fail(`receipt stored as ${type}, expected image/jpeg`);
   step('expense saved with a shrunk JPEG receipt');
 
+  // Escape in a nested confirm closes only the confirm: the edit survives, focus returns to Remove.
+  await page.getByRole('button', { name: /Home Depot/ }).click();
+  const form = page.getByRole('dialog', { name: 'Expense', exact: true });
+  await form.getByLabel('Total paid (CAD)').fill('46.00');
+  await form.getByRole('button', { name: 'Remove', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: 'Remove this expense?' });
+  await confirm.waitFor();
+  await page.keyboard.press('Escape');
+  await confirm.waitFor({ state: 'detached' });
+  if (!(await form.isVisible())) fail('Escape in the confirm also closed the expense form');
+  if ((await form.getByLabel('Total paid (CAD)').inputValue()) !== '46.00') fail('the edited total was lost');
+  const focused = await page.evaluate(() => document.activeElement?.textContent?.trim());
+  if (focused !== 'Remove') fail(`focus went to "${focused}", not back to Remove`);
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  await form.waitFor({ state: 'detached' });
+  step('Escape in the nested confirm closed only the confirm; edit kept, focus back on Remove');
+
   await page.getByRole('tab', { name: 'Trips' }).click();
   await page.getByRole('button', { name: 'Log trip' }).click();
   await dialog().getByLabel('Distance (km)').fill('42.5');

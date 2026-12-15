@@ -101,6 +101,10 @@ function EditorForm({ kind, doc, onClose, onSaved }: { kind: Kind; doc?: Doc; on
   const allClients = [...(clients.data ?? []), ...added].sort((a, b) => a.name.localeCompare(b.name, 'en-CA'));
   const clientJobs = (jobs.data ?? []).filter((j) => j.clientId === clientId);
   const word = kind === 'invoice' ? 'invoice' : 'quote';
+  // The province the server will tax by: the job's, else the client's, else the company's
+  // (documents.ts checkInput). It decides whether the GST-only notice shows.
+  const taxProvince =
+    clientJobs.find((j) => j.id === jobId)?.province ?? allClients.find((c) => c.id === clientId)?.province ?? company?.province ?? '';
 
   // Display only: each line rounded half up, summed. The saved figures always come from the server.
   const estimate = lines.reduce((sum, l) => {
@@ -278,7 +282,7 @@ function EditorForm({ kind, doc, onClose, onSaved }: { kind: Kind; doc?: Doc; on
         <textarea className="sp-input" rows={2} maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} />
       </Field>
 
-      {company && isGstOnly(company.province) && <Notice tone="warning">{GST_ONLY_NOTICE}</Notice>}
+      {isGstOnly(taxProvince) && <Notice tone="warning">{GST_ONLY_NOTICE}</Notice>}
       <div className="sp-panel sp-row estimate">
         <div>
           <b>Subtotal · CAD</b>

@@ -15,8 +15,14 @@ export async function shrinkImage(file: File): Promise<Blob> {
   try {
     // from-image applies the photo's EXIF rotation, so a portrait receipt stays upright.
     bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
-  } catch {
-    throw new Error('unreadable_image');
+  } catch (e) {
+    // A browser that rejects the options argument throws a TypeError: try once without it.
+    if (!(e instanceof TypeError)) throw new Error('unreadable_image');
+    try {
+      bitmap = await createImageBitmap(file);
+    } catch {
+      throw new Error('unreadable_image');
+    }
   }
   try {
     const { width, height } = fitWithin(bitmap.width, bitmap.height);
