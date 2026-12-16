@@ -78,6 +78,7 @@ fieldset.group,.editor fieldset.lines{padding:12px 20px 20px}
   /* Registers on phones: each row is a small card, so the status and amount are never cut off.
      The sort buttons stay, as a row above the list. */
   .stack-table{white-space:normal}
+  .stack-table thead{display:block}
   .stack-table thead tr{display:flex;flex-wrap:wrap;gap:4px 20px;padding:4px 16px;background:var(--sp-subtle);border-bottom:1px solid var(--sp-line)}
   .stack-table thead th{padding:0;border:0;background:none}
   .stack-table thead th:not(:has(button)){display:none}
