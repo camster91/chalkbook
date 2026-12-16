@@ -6,6 +6,7 @@ import { appRoutes } from './routes';
 import { applyStoredTheme } from './theme';
 import './styles/tokens.css';
 import './styles/sprig.css';
+import './styles/polish.css';
 
 applyStoredTheme();
 

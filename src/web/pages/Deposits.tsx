@@ -84,7 +84,7 @@ export function Deposits() {
         <EmptyState>No deposits. Record one when a client pays before you invoice them.</EmptyState>
       ) : (
         <div className="sp-scroll" role="region" aria-label="Deposits" tabIndex={0}>
-          <table className="sp-table">
+          <table className="sp-table stack-table">
             <thead>
               <tr>
                 <th scope="col">Client</th>
@@ -106,10 +106,10 @@ export function Deposits() {
                       <b>{name(d.clientId)}</b> {unconfirmed(d) && <AiBadge />}
                       {jobName(d.jobId) && <small className="muted"> · {jobName(d.jobId)}</small>}
                     </td>
-                    <td>{longDate(d.receivedDate)}</td>
-                    <td>{METHOD_LABELS[d.method] ?? d.method}</td>
-                    <td className="sp-num">{formatCents(d.amountCents)}</td>
-                    <td>
+                    <td data-label="Received">{longDate(d.receivedDate)}</td>
+                    <td data-label="Method">{METHOD_LABELS[d.method] ?? d.method}</td>
+                    <td className="sp-num" data-label="Amount">{formatCents(d.amountCents)}</td>
+                    <td data-label="Status">
                       {d.appliedDocumentId ? (
                         <span className="sp-badge sp-positive">
                           <Icon name="check" />

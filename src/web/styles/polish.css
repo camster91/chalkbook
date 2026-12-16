@@ -1,0 +1,164 @@
+/* Layout and motion polish, loaded after sprig.css.
+   Spacing keeps to the 4/8 scale (8, 12, 16, 24, 32). Motion is short, answers what the person did,
+   and is switched off by the reduced-motion rule at the end of this file and in sprig.css. */
+
+/* ---- Spacing and alignment ---- */
+
+/* A field's hint sits under its control, so fields side by side line up whether or not they have a
+   hint. The order in the page (label, hint, control, error) stays the same for screen readers. */
+.sp .sp-field>label+small:not(.sp-error){order:1}
+.sp .sp-field>.sp-error{order:2}
+
+/* Sidebar: the wordmark fits inside the column and the rows follow one rhythm. */
+.sidebar{padding:24px 16px}
+.sidebar .brand{margin:0 4px 24px}
+.sidebar .sp-logo{font-size:28px;letter-spacing:-1.6px}
+.sidebar .sp-mark{width:32px;height:32px}
+.sidebar .company{margin-bottom:16px;padding:12px;border-radius:16px}
+.sidebar .sp-nav{padding:12px 14px;gap:12px}
+.sidebar .navgap{height:16px}
+
+/* Top bar: one line for the email, cut with … when it is long. */
+.topbar{gap:16px;padding:12px clamp(16px,3.5%,48px)}
+.topbar .profile{min-width:0}
+.topbar .profile .sp-button{min-width:0}
+.topbar .profile b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px;overflow-wrap:normal}
+.topbar kbd{margin-left:12px}
+
+/* Page frame: the same gaps between every block. */
+.wrap{padding:32px 0 56px}
+.intro{margin-bottom:24px;gap:12px}
+.intro .actions{gap:8px}
+.stats,.grid{gap:24px;margin-bottom:24px}
+.notices{margin-bottom:24px}
+.setaside{margin:-8px 0 24px}
+.sp .panel{margin-top:24px}
+.legend{margin:16px 0 32px}
+.chart{margin-bottom:32px}
+
+/* Search boxes and selects are the same height, and a select is only as wide as it needs to be. */
+.sp-control{min-height:44px}
+.sp-control input{min-height:42px}
+.filters{grid-template-columns:minmax(220px,360px) minmax(160px,240px)}
+
+/* Grouped fields (Settings, the invoice lines) get room inside their border. */
+fieldset.group,.editor fieldset.lines{padding:12px 20px 20px}
+
+/* A row of short facts keeps its own width on phones. */
+.entry .right{white-space:nowrap}
+
+@media(max-width:1150px){
+  .sidebar{padding:20px 12px}
+  .sidebar .sp-logo{font-size:25px}
+  .sidebar .sp-mark{width:28px;height:28px}
+  .card{padding:20px}
+  .grid,.stats{gap:16px}
+}
+@media(max-width:760px){
+  .wrap{padding-top:24px}
+  .intro{margin-bottom:16px}
+  .stats,.grid{margin-bottom:16px}
+  .notices{margin-bottom:16px;gap:8px}
+  .setaside{margin:-4px 0 16px}
+  .sp .panel{margin-top:16px}
+  .topbar{gap:8px}
+  /* A list row: the name on the left, the amount on the right, and a status under the name. */
+  .sp .entries .entry{grid-template-columns:minmax(0,1fr) auto;column-gap:12px;row-gap:4px}
+  .sp .entries .entry>.who{grid-column:1}
+  .sp .entries .entry>.right{grid-column:2;grid-row:1}
+  .sp .entries .entry>div:not(.who,.right,.hide){grid-column:1}
+}
+@media(max-width:560px){
+  .filters,.filters-3{grid-template-columns:1fr}
+  .filters>*,.filters-3>*{grid-column:1/-1}
+  .filters-3>.sp-button{justify-self:stretch}
+  .card{padding:16px}
+  fieldset.group,.editor fieldset.lines{padding:12px 16px 16px}
+
+  /* Registers on phones: each row is a small card, so the status and amount are never cut off.
+     The sort buttons stay, as a row above the list. */
+  .stack-table{white-space:normal}
+  .stack-table thead{display:block}
+  .stack-table thead tr{display:flex;flex-wrap:wrap;gap:4px 20px;padding:4px 16px;background:var(--sp-subtle);border-bottom:1px solid var(--sp-line)}
+  .stack-table thead th{padding:0;border:0;background:none}
+  .stack-table thead th:not(:has(button)){display:none}
+  .stack-table,.stack-table tbody,.stack-table tbody tr,.stack-table tbody td{display:block;width:100%}
+  .stack-table tbody tr{padding:12px 16px;border-bottom:1px solid var(--sp-line)}
+  .stack-table tbody tr:last-child{border-bottom:0}
+  .stack-table tbody td{border:0;padding:2px 0;display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:right}
+  .stack-table tbody td::before{content:attr(data-label);color:var(--sp-muted);font-weight:400;text-align:left}
+  .stack-table tbody td:first-child{justify-content:flex-start;text-align:left}
+  .stack-table tbody td:first-child::before{content:none}
+  .stack-table tbody td:empty{display:none}
+}
+
+/* ---- Motion ---- */
+
+@keyframes sp-fade-in{from{opacity:0}}
+@keyframes sp-rise{from{opacity:0;transform:translateY(8px)}}
+@keyframes sp-pop{from{opacity:0;transform:translateY(8px) scale(.98)}}
+@keyframes sp-sheet{from{transform:translateY(24px);opacity:.4}}
+@keyframes sp-grow{from{transform:scaleY(0)}}
+@keyframes sp-reveal{from{clip-path:inset(0 100% 0 0)}}
+@keyframes sp-shimmer{from{background-position:100% 0}to{background-position:0 0}}
+
+/* Buttons, links and rows answer the pointer. */
+.sp-button,.sp-tab,.sp-nav{transition:background-color var(--sp-duration-base) var(--sp-ease),color var(--sp-duration-base) var(--sp-ease),border-color var(--sp-duration-base) var(--sp-ease),box-shadow var(--sp-duration-base) var(--sp-ease),transform var(--sp-duration-fast) var(--sp-ease)}
+.sp .sp-button:not(:disabled):active{transform:scale(.97)}
+.sp .sp-button:not(.sp-secondary,.sp-ghost,.sp-nav,.sp-tab,.sp-danger,:disabled):hover{box-shadow:0 4px 14px color-mix(in srgb,var(--sp-primary) 28%,transparent)}
+.sp .sp-secondary:not(:disabled):hover{border-color:color-mix(in srgb,var(--sp-border),var(--sp-text) 30%)}
+.sp .sp-nav .sp-icon{transition:transform var(--sp-duration-base) var(--sp-ease)}
+.sp .sp-nav:not([aria-current=page]):hover .sp-icon{transform:translateX(2px)}
+.sp .entry,.sp-table tbody tr,.sp .pair,.sp-bars button{transition:background-color var(--sp-duration-base) var(--sp-ease)}
+.sp .link .sp-icon{transition:transform var(--sp-duration-base) var(--sp-ease)}
+.sp .link:hover .sp-icon{transform:translateX(3px)}
+.sp .round{transition:background-color var(--sp-duration-base) var(--sp-ease),transform var(--sp-duration-base) var(--sp-ease)}
+.sp .round:hover{transform:rotate(45deg)}
+
+/* Fields: a soft border change on hover and focus. */
+.sp-input,.sp-control{transition:border-color var(--sp-duration-base) var(--sp-ease),box-shadow var(--sp-duration-base) var(--sp-ease)}
+.sp-input:not(:disabled,:focus,[aria-invalid=true]):hover,.sp-control:not(:focus-within,:has([aria-invalid=true])):hover{border-color:color-mix(in srgb,var(--sp-border),var(--sp-text) 30%)}
+.sp-choice [role=switch]{transition:background-color var(--sp-duration-base) var(--sp-ease)}
+
+/* Dialogs open with a short rise; on phones the full-screen form slides up. */
+.sp-dialog[open]{animation:sp-pop var(--sp-duration-slow) var(--sp-ease)}
+.sp-dialog[open]::backdrop{animation:sp-fade-in var(--sp-duration-slow) ease-out}
+@media(max-width:760px){.sp .sp-dialog.compose[open]{animation:sp-sheet var(--sp-duration-slow) var(--sp-ease)}}
+
+/* The menu drawer on narrow screens slides in instead of appearing. */
+@media(max-width:980px){
+  .sidebar{display:flex;transform:translateX(-100%);visibility:hidden;width:230px;transition:transform var(--sp-duration-slow) var(--sp-ease),box-shadow var(--sp-duration-slow) ease,visibility 0s linear var(--sp-duration-slow)}
+  .sidebar.open{transform:none;visibility:visible;transition:transform var(--sp-duration-slow) var(--sp-ease),box-shadow var(--sp-duration-slow) ease}
+}
+
+/* Saved messages rise in from the corner with a check mark. */
+.sp-toast{align-items:center}
+.sp-toast:not(:empty){animation:sp-rise var(--sp-duration-slow) var(--sp-ease)}
+
+/* A notice or a newly shown tab panel fades in. */
+.sp-notice:not(.sp-toast),[role=tabpanel],details.more[open]>div{animation:sp-fade-in var(--sp-duration-slow) ease-out}
+details.more summary{transition:color var(--sp-duration-base) var(--sp-ease)}
+details.more summary:hover{color:var(--sp-primary)}
+
+/* Loading placeholders shimmer instead of blinking. */
+.sp-skeleton{background:linear-gradient(90deg,var(--sp-line) 0 35%,color-mix(in srgb,var(--sp-line),var(--sp-surface) 65%) 50%,var(--sp-line) 65% 100%);background-size:300% 100%;animation:sp-shimmer 1.4s linear infinite}
+
+/* Overview: the one moment on load. The cards rise in turn, the bars grow and the trend lines draw. */
+.stats .card{animation:sp-rise .5s var(--sp-ease) backwards}
+.stats .card:nth-child(2){animation-delay:60ms}
+.stats .card:nth-child(3){animation-delay:120ms}
+.spark{animation:sp-reveal .9s .25s var(--sp-ease) backwards}
+.pair i,.sp-bars i{transform-origin:bottom;animation:sp-grow .6s .15s var(--sp-ease) backwards}
+.pair:nth-of-type(2) i{animation-delay:.19s}
+.pair:nth-of-type(3) i{animation-delay:.23s}
+.pair:nth-of-type(4) i{animation-delay:.27s}
+.pair:nth-of-type(5) i{animation-delay:.31s}
+.pair:nth-of-type(6) i{animation-delay:.35s}
+.pair:nth-of-type(7) i{animation-delay:.39s}
+.pair:nth-of-type(8) i{animation-delay:.43s}
+.pair:nth-of-type(9) i{animation-delay:.47s}
+.pair:nth-of-type(10) i{animation-delay:.51s}
+.pair:nth-of-type(11) i{animation-delay:.55s}
+.pair:nth-of-type(12) i{animation-delay:.59s}
+
+@media(prefers-reduced-motion:reduce){.sp-dialog::backdrop{animation:none!important}.sidebar{transition:none!important}}

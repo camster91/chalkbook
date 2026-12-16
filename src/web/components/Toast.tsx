@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
+import { Icon } from './Icon';
 
 // One polite status region for short confirmations of things that can be checked elsewhere.
 // Essential errors stay on screen as a Notice instead.
@@ -16,7 +17,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={show}>
       {children}
       <div className="sp-toast sp-notice sp-positive" role="status">
-        {message}
+        {message && (
+          <>
+            <Icon name="circle-check" />
+            <span>{message}</span>
+          </>
+        )}
       </div>
     </ToastContext.Provider>
   );

@@ -201,7 +201,7 @@ function Register({ tab, saves, onNew }: { tab: 'invoices' | 'quotes'; saves: nu
       ) : (
         <>
           <div className="sp-scroll" role="region" aria-label={tab === 'quotes' ? 'Quotes' : 'Invoices'} tabIndex={0}>
-            <table className="sp-table">
+            <table className="sp-table stack-table">
               <thead>
                 <tr>
                   <th scope="col">{tab === 'quotes' ? 'Quote' : 'Invoice'}</th>
@@ -219,7 +219,7 @@ function Register({ tab, saves, onNew }: { tab: 'invoices' | 'quotes'; saves: nu
                         {d.number}
                       </Link>
                     </td>
-                    <td>
+                    <td data-label="Client">
                       <b>{d.clientName}</b>
                       {unconfirmed(d) && (
                         <>
@@ -228,11 +228,13 @@ function Register({ tab, saves, onNew }: { tab: 'invoices' | 'quotes'; saves: nu
                         </>
                       )}
                     </td>
-                    {tab === 'invoices' && <td>{d.dueDate ? shortDate(d.dueDate) + ', ' + d.dueDate.slice(0, 4) : '—'}</td>}
-                    <td>
+                    {tab === 'invoices' && <td data-label="Due">{d.dueDate ? shortDate(d.dueDate) + ', ' + d.dueDate.slice(0, 4) : '—'}</td>}
+                    <td data-label="Status">
                       <StatusBadge status={d.displayStatus} />
                     </td>
-                    <td className="sp-num">{formatCents(d.totalCents)}</td>
+                    <td className="sp-num" data-label="Amount">
+                      {formatCents(d.totalCents)}
+                    </td>
                   </tr>
                 ))}
               </tbody>

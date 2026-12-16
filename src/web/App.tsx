@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Outlet, Route, Routes, useLocation, useNavigate, useOutletContext } from 'react-router';
 import { APP_NAME } from '../shared/brand';
 import { api, ApiError, setNavigator } from './api';
@@ -55,6 +55,15 @@ function Shell() {
   const [open, setOpen] = useState<Open>(null);
   const [unseen, setUnseen] = useState(false);
   const [failed, setFailed] = useState(false);
+  const main = useRef<HTMLElement>(null);
+  // A new screen fades up into place. An open expense or a new invoice opens over its own list, so
+  // those count as the same screen and the list does not move behind the form.
+  const screen = pathname.replace(/^\/expenses\/.+/, '/expenses').replace(/^\/invoices\/new$/, '/invoices');
+  useEffect(() => {
+    const el = main.current;
+    if (!el || typeof el.animate !== 'function' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    el.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  }, [screen]);
 
   useEffect(() => {
     let gone = false;
@@ -164,7 +173,7 @@ function Shell() {
             onBell={() => setOpen('notifications')}
             onProfile={() => setOpen('account')}
           />
-          <main className="wrap" id="main">
+          <main className="wrap" id="main" ref={main}>
             <Suspense fallback={<div className="sp-skeleton" style={{ height: 200 }} role="status" aria-label="Loading" />}>
               <Outlet context={{ companyName }} />
             </Suspense>
