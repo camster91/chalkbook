@@ -52,25 +52,3 @@ jobs:
 
   # Temporary, for the layout polish PR: copies the screenshots to the ci-screens branch so they
   # can be viewed without downloading the artifact. Never runs on the deploy branch.
-  screens-branch:
-    needs: check
-    if: always() && github.event_name == 'push' && github.ref_name == 'polish-layout-motion'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: screens
-          path: shots
-      - name: Push to ci-screens
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.sha }}
-        run: |
-          git init -q out && cd out
-          git config user.name "github-actions" && git config user.email "actions@github.com"
-          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}"
-          if git fetch -q --depth 1 origin ci-screens; then git checkout -q -b ci-screens FETCH_HEAD; else git checkout -q --orphan ci-screens; fi
-          mkdir -p "$SHA" && cp ../shots/*.png "$SHA/"
-          git add -A && git commit -q -m "screens for $SHA" && git push -q origin ci-screens
