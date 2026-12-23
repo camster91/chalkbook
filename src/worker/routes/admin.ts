@@ -3,6 +3,7 @@ import { createMiddleware } from 'hono/factory';
 import type { AppEnv } from '../auth/session';
 import { normalizeEmail } from '../auth/magic';
 import { getSetting, setSetting } from '../settings';
+import { makeReviewLink, reviewLink, stopReviewLink } from '../auth/review';
 
 // Behind requireUser. Admin settings are app-wide (not per company), so they use env.DB directly.
 export const adminRoutes = new Hono<AppEnv>();
@@ -72,6 +73,14 @@ adminRoutes.put('/settings', async (c) => {
   }
   for (const [k, v] of writes) await setSetting(c.env.DB, k, v);
   return c.json({ ok: true });
+});
+
+// The sign-in link for Claude and ChatGPT app reviewers (auth/review.ts).
+adminRoutes.get('/review-link', async (c) => c.json({ link: await reviewLink(c.env, new URL(c.req.url).origin) }));
+adminRoutes.post('/review-link', async (c) => c.json({ link: await makeReviewLink(c.env, new URL(c.req.url).origin) }));
+adminRoutes.delete('/review-link', async (c) => {
+  await stopReviewLink(c.env);
+  return c.json({ link: null });
 });
 
 const COUNTED = ['contacts', 'jobs', 'documents', 'payments', 'expenses', 'trips', 'deposits'] as const;

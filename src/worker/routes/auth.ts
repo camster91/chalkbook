@@ -6,6 +6,7 @@ import { takeReturnTo } from '../auth/return-to';
 import { turnstileKeys, turnstilePasses } from '../auth/turnstile';
 import { getSetting } from '../settings';
 import { linkEmail, normalizeEmail, requestLink, verifyLink } from '../auth/magic';
+import { reviewTokenWorks, reviewUserId } from '../auth/review';
 import {
   clearSessionCookie,
   createSession,
@@ -103,6 +104,33 @@ authRoutes.post('/verify', async (c) => {
   }
   const userId = await verifyLink(c.env.DB, token);
   if (!userId) return isJson ? c.json({ error: 'invalid_token' }, 400) : c.html(BAD_LINK, 400, PAGE_HEADERS);
+  setSessionCookie(c, await createSession(c.env.DB, userId));
+  return c.redirect(takeReturnTo(c), 302);
+});
+
+// The reviewers' link (auth/review.ts). Like the email link: opening it shows a button, and the
+// button signs in, so a link checker that fetches it does nothing.
+authRoutes.get('/review', async (c) => {
+  const token = c.req.query('token') ?? '';
+  if (!(await reviewTokenWorks(c.env, token))) return c.html(BAD_LINK, 400, PAGE_HEADERS);
+  return c.html(
+    page(
+      'Sign in to the sample account',
+      `<p>This signs in to a sample business made for app reviewers.</p>` +
+        `<form method="post" action="/api/auth/review"><input type="hidden" name="token" value="${esc(token)}">` +
+        `<button type="submit">Sign in</button></form>`,
+    ),
+    200,
+    PAGE_HEADERS,
+  );
+});
+
+authRoutes.post('/review', async (c) => {
+  const form = await c.req.parseBody().catch(() => ({}) as Record<string, unknown>);
+  const token = typeof form.token === 'string' ? form.token : '';
+  if (!(await reviewTokenWorks(c.env, token))) return c.html(BAD_LINK, 400, PAGE_HEADERS);
+  const userId = await reviewUserId(c.env);
+  if (!userId) return c.html(BAD_LINK, 400, PAGE_HEADERS);
   setSessionCookie(c, await createSession(c.env.DB, userId));
   return c.redirect(takeReturnTo(c), 302);
 });
