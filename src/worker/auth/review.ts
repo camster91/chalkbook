@@ -5,6 +5,7 @@
 import type { Env } from '../env';
 import { getSetting, setSetting } from '../settings';
 import { findOrCreateUser } from './magic';
+import { ensureSampleBusiness } from './review-sample';
 import { randomHex } from './session';
 
 // .invalid can never receive mail, so no one can sign in as this account any other way.
@@ -23,6 +24,8 @@ export async function reviewLink(env: Env, origin: string, now = Date.now()): Pr
 }
 
 export async function makeReviewLink(env: Env, origin: string, now = Date.now()): Promise<NonNullable<ReviewLink>> {
+  // The reviewer account and its sample business, so the link opens a filled-in business.
+  await reviewUserId(env);
   await setSetting(env.DB, TOKEN_KEY, randomHex(32));
   await setSetting(env.DB, EXPIRES_KEY, new Date(now + REVIEW_DAYS * 86_400_000).toISOString());
   return (await reviewLink(env, origin, now))!;
@@ -40,9 +43,11 @@ export async function reviewTokenWorks(env: Env, token: string, now = Date.now()
   return Boolean(saved && expiresAt && saved === token && Date.parse(expiresAt) > now);
 }
 
-// The sample account's user id, made on first use and never an admin.
+// The sample account's user id, made on first use and never an admin. Its sample business is
+// filled in the first time (auth/review-sample.ts), and never again while it has one.
 export async function reviewUserId(env: Env): Promise<string | null> {
   const id = await findOrCreateUser(env.DB, REVIEW_EMAIL);
   await env.DB.prepare(`UPDATE users SET is_admin = 0 WHERE email = ?1`).bind(REVIEW_EMAIL).run();
+  if (id) await ensureSampleBusiness(env, id);
   return id;
 }
