@@ -1,6 +1,7 @@
 // DELETE /api/account: erases the company, its user and its files. Person only.
 import { bad } from '../company-fields';
 import type { CompanyRow } from '../company';
+import { REVIEW_EMAIL } from '../auth/review';
 import { logoKey } from '../logo';
 import type { CompanyDb } from '../tenant';
 import { fail, ok, type Actor, type Result } from './types';
@@ -38,15 +39,16 @@ export async function deleteAccount(
 }
 
 // The only admin may not leave while other people use the app: nobody could run Admin after
-// them. When they are the only user at all, they may.
+// them. When they are the only user at all, they may. The app reviewers' sample account
+// (auth/review.ts) is not a person, so it doesn't count.
 async function isLastAdmin(db: D1Database, userId: string): Promise<boolean> {
   const r = await db
     .prepare(
       `SELECT (SELECT is_admin FROM users WHERE id = ?1) AS me,
          (SELECT COUNT(*) FROM users WHERE is_admin = 1 AND id <> ?1) AS admins,
-         (SELECT COUNT(*) FROM users WHERE id <> ?1) AS others`,
+         (SELECT COUNT(*) FROM users WHERE id <> ?1 AND email <> ?2) AS others`,
     )
-    .bind(userId)
+    .bind(userId, REVIEW_EMAIL)
     .first<{ me: number | null; admins: number; others: number }>();
   return r !== null && r.me === 1 && r.admins === 0 && r.others > 0;
 }

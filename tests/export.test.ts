@@ -302,6 +302,19 @@ describe('delete account', () => {
     expect(await env.DB.prepare(`SELECT COUNT(*) AS n FROM users`).first('n')).toBe(0);
   });
 
+  it('the app reviewers\' sample account does not stop the only admin deleting, and stays', async () => {
+    const admin = await signUp({ isAdmin: true, email: 'boss@example.test' });
+    const { link } = (await (await api('/api/admin/review-link', post({}, admin.cookie))).json()) as { link: { url: string } };
+    expect(link.url).toBeTruthy();
+    const sample = await env.DB.prepare(`SELECT company_id FROM users WHERE email = 'reviewer@review.invalid'`).first<{ company_id: string }>();
+    expect(sample?.company_id).toBeTruthy();
+    expect((await remove(admin.cookie, 'Test Co')).status).toBe(200);
+    expect(await env.DB.prepare(`SELECT COUNT(*) AS n FROM users WHERE email = 'boss@example.test'`).first('n')).toBe(0);
+    // The sample account and its business are left as they were.
+    expect(await env.DB.prepare(`SELECT COUNT(*) AS n FROM users WHERE email = 'reviewer@review.invalid'`).first('n')).toBe(1);
+    expect(await count('contacts', sample!.company_id)).toBeGreaterThan(0);
+  });
+
   it('an admin with another admin can delete', async () => {
     const a = await signUp({ isAdmin: true });
     await signUp({ isAdmin: true });
