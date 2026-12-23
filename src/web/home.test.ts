@@ -18,6 +18,11 @@ describe('static home page', () => {
     expect(html).toContain('<li>Charge PST or QST</li>');
   });
 
+  it('promises only what the app does: one company per sign-in, and no Quebec businesses yet', () => {
+    expect(html).not.toMatch(/more than one company/i);
+    expect(html).toContain('<li>Work for businesses based in Quebec</li>');
+  });
+
   it('has a skip link to the main content', () => {
     expect(html).toMatch(/<body>\s*<a class="h-skip" href="#main">Skip to content<\/a>/);
     expect(html).toContain('<main id="main">');
