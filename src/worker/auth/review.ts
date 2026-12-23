@@ -5,7 +5,8 @@
 import type { Env } from '../env';
 import { getSetting, setSetting } from '../settings';
 import { findOrCreateUser } from './magic';
-import { ensureSampleBusiness } from './review-sample';
+import { ensureSampleBusiness, SAMPLE_NAME, SAMPLE_VERSION } from './review-sample';
+import { companyDb } from '../tenant';
 import { randomHex } from './session';
 
 // .invalid can never receive mail, so no one can sign in as this account any other way.
@@ -46,8 +47,28 @@ export async function reviewTokenWorks(env: Env, token: string, now = Date.now()
 // The sample account's user id, made on first use and never an admin. Its sample business is
 // filled in the first time (auth/review-sample.ts), and never again while it has one.
 export async function reviewUserId(env: Env): Promise<string | null> {
+  if ((await getSetting(env.DB, VERSION_KEY)) !== SAMPLE_VERSION) await eraseOldSample(env);
   const id = await findOrCreateUser(env.DB, REVIEW_EMAIL);
   await env.DB.prepare(`UPDATE users SET is_admin = 0 WHERE email = ?1`).bind(REVIEW_EMAIL).run();
-  if (id) await ensureSampleBusiness(env, id);
+  if (id) {
+    await ensureSampleBusiness(env, id);
+    await setSetting(env.DB, VERSION_KEY, SAMPLE_VERSION);
+  }
   return id;
+}
+
+const VERSION_KEY = 'review_sample_version';
+
+// An older sample is erased so it is made again with today's contents. Only a company named as the
+// sample, whose only user is the reviewer account, is ever erased.
+async function eraseOldSample(env: Env): Promise<void> {
+  const row = await env.DB
+    .prepare(
+      `SELECT c.id, c.name, (SELECT COUNT(*) FROM users WHERE company_id = c.id) AS users
+       FROM users u JOIN companies c ON c.id = u.company_id WHERE u.email = ?1`,
+    )
+    .bind(REVIEW_EMAIL)
+    .first<{ id: string; name: string; users: number }>();
+  if (!row || row.name !== SAMPLE_NAME || row.users !== 1) return;
+  await companyDb(env.DB, row.id).eraseCompany();
 }
