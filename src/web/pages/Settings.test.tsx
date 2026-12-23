@@ -130,10 +130,9 @@ describe('Settings', () => {
     const card = screen.getByRole('region', { name: 'Connect Claude or ChatGPT' });
     expect(card.id).toBe('ai');
     expect(within(card).getByText(/Add custom connector/)).toBeTruthy();
-    expect(within(card).getByText(/Security and login/)).toBeTruthy();
-    expect(within(card).getAllByText(/Developer mode/).length).toBeGreaterThan(0);
-    expect(within(card).getByText(/Plus, Pro, Business, Enterprise and Education/)).toBeTruthy();
-    expect(within(card).queryByText(/Business, Enterprise or Edu,/)).toBeNull();
+    expect(within(card).getByText(/Add custom MCP server/)).toBeTruthy();
+    expect(within(card).getByText(/Not every ChatGPT plan allows this yet/)).toBeTruthy();
+    expect(within(card).queryByText(/Developer mode/)).toBeNull();
   });
 
   const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save business details' }));
