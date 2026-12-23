@@ -32,4 +32,16 @@ describe('Admin', () => {
     expect(box.value).toBe('boss@example.test');
     expect(screen.getByText(/Only someone who signs in with this email becomes an admin/)).toBeTruthy();
   });
+
+  it('offers a reviewer link for a sample account', async () => {
+    render(
+      <MemoryRouter>
+        <SessionContext.Provider value={{ isAdmin: true, setCompany: () => {} }}>
+          <Admin />
+        </SessionContext.Provider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('button', { name: 'Make reviewer link' })).toBeTruthy();
+    expect(screen.getByText(/not to anyone’s real books/)).toBeTruthy();
+  });
 });

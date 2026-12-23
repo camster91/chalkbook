@@ -4,6 +4,7 @@ import { api, ApiError, errorMessage } from '../api';
 import { useSession } from '../company';
 import { Confirm } from '../components/Confirm';
 import { Field } from '../components/Field';
+import { Icon } from '../components/Icon';
 import { Notice } from '../components/Notice';
 import { useToast } from '../components/Toast';
 import { Problem, useLoad, useTitle } from '../hooks';
@@ -64,6 +65,7 @@ function AdminPage() {
         ) : (
           <SettingsForm current={settings.data} onSaved={settings.retry} />
         )}
+        <ReviewerLinkCard />
         <UsageCard />
       </div>
     </>
@@ -195,6 +197,76 @@ const COUNTS: [string, string][] = [
 ];
 const size = (bytes: number) =>
   bytes < 1_048_576 ? `${Math.ceil(bytes / 1024).toLocaleString('en-CA')} KB` : `${(Math.round((bytes / 1_048_576) * 10) / 10).toLocaleString('en-CA')} MB`;
+
+type ReviewLink = { url: string; expiresAt: string } | null;
+
+// A sign-in link for the people at Claude and ChatGPT who review Chalkbook for their app lists.
+// It opens a sample account only, never anyone's real books.
+function ReviewerLinkCard() {
+  const toast = useToast();
+  const current = useLoad<{ link: ReviewLink }>('/api/admin/review-link');
+  const [busy, setBusy] = useState(false);
+  async function change(method: 'POST' | 'DELETE') {
+    setBusy(true);
+    try {
+      await api('/api/admin/review-link', { method });
+      toast(method === 'POST' ? 'Reviewer link ready.' : 'Reviewer link turned off.');
+      current.retry();
+    } catch (e) {
+      toast(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function copy(url: string) {
+    try {
+      await navigator.clipboard.writeText(url);
+      toast('Link copied.');
+    } catch {
+      toast('Could not copy. Select the link and copy it yourself.');
+    }
+  }
+  const link = current.data?.link ?? null;
+  return (
+    <section className="card narrow" aria-labelledby="admin-review">
+      <h2 id="admin-review" className="card-title">
+        Link for app reviewers
+      </h2>
+      <p className="muted" style={{ margin: '4px 0 12px' }}>
+        Claude and ChatGPT check {APP_NAME} before listing it. This link signs their reviewers in to a sample business, not to anyone’s
+        real books. Paste it in the review form. It works for 90 days.
+      </p>
+      {current.error ? (
+        <Problem text={current.error} retry={current.retry} />
+      ) : !current.data ? (
+        <div className="sp-skeleton" />
+      ) : link ? (
+        <div className="sp-stack" style={{ '--gap': '10px' } as CSSProperties}>
+          <div className="mcp-address">
+            <code>{link.url}</code>
+            <button type="button" className="sp-button sp-secondary sp-sm" onClick={() => copy(link.url)}>
+              <Icon name="copy" />
+              Copy link
+            </button>
+          </div>
+          <p className="muted small">Works until {new Date(link.expiresAt).toLocaleDateString('en-CA', { dateStyle: 'medium' })}. A new link stops this one.</p>
+          <div className="sp-row">
+            <button type="button" className="sp-button sp-secondary sp-sm" disabled={busy} onClick={() => change('POST')}>
+              Make a new link
+            </button>
+            <button type="button" className="sp-button sp-ghost sp-sm danger-text" disabled={busy} onClick={() => change('DELETE')}>
+              Turn off
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" className="sp-button" disabled={busy} onClick={() => change('POST')}>
+          Make reviewer link
+        </button>
+      )}
+    </section>
+  );
+}
 
 function UsageCard() {
   const usage = useLoad<Usage>('/api/admin/usage');

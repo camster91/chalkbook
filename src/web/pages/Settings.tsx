@@ -457,10 +457,9 @@ function Connect() {
       {/* Steps from the official pages (menu names can move):
           Claude: https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp
             (all plans, Free limited to one custom connector; claude.ai/customize/connectors, + Add, Add custom connector)
-          ChatGPT: https://developers.openai.com/api/docs/guides/developer-mode (developer mode with full MCP
-            support on Pro, Plus, Business, Enterprise and Education accounts on the web: Settings, Security and
-            login, Developer mode; then Plugins, +, add the server with OAuth; in a chat pick Developer mode from +)
-            and https://help.openai.com/en/articles/12584461 (Business: an admin turns it on in Workspace settings). */}
+          ChatGPT: https://developers.openai.com/api/docs/guides/developer-mode (Dec 2026: chatgpt.com/plugins, +,
+            Add custom MCP server, OAuth, accept the warning, Create as a plugin, then install it) and
+            https://help.openai.com/articles/12584461 (which plans can add one; it changes, so the page doesn't list them). */}
       <h3 className="sub-title">In Claude</h3>
       <ol className="steps">
         <li>
@@ -473,19 +472,15 @@ function Connect() {
       <h3 className="sub-title">In ChatGPT (on the web)</h3>
       <ol className="steps">
         <li>
-          Open <b>Settings</b> → <b>Security and login</b> and turn on <b>Developer mode</b>.
+          Open <b>chatgpt.com/plugins</b>, press <b>+</b>, then <b>Add custom MCP server</b>.
         </li>
         <li>
-          Open <b>Plugins</b>, press <b>+</b>, name it {APP_NAME}, paste the address above and choose OAuth.
+          Name it {APP_NAME}, paste the address above, choose <b>OAuth</b>, then <b>Create as a plugin</b> and install it.
         </li>
         <li>Sign in to {APP_NAME} when asked, and press Approve.</li>
-        <li>
-          In a chat, choose <b>Developer mode</b> from the <b>+</b> menu and pick {APP_NAME}.
-        </li>
       </ol>
       <p className="muted small">
-        For Plus, Pro, Business, Enterprise and Education accounts. On Business, an admin first turns it on in Workspace settings.
-        Menu names can move as ChatGPT changes.
+        Not every ChatGPT plan allows this yet. On a work account, an admin may need to turn it on. Menu names can move as ChatGPT changes.
       </p>
       <p className="muted small">Then try: “Add a $56.50 Home Depot receipt for materials.”</p>
       <Notice tone="info">Connecting an AI app sends your business records to that AI company under your own account with them.</Notice>
