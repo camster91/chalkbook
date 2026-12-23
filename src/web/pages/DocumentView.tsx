@@ -37,7 +37,7 @@ function DocumentPage({ id }: { id: string }) {
   const navigate = useNavigate();
   const toast = useToast();
   const res = useLoad<Doc>(`/api/documents/${encodeURIComponent(id)}`);
-  const [open, setOpen] = useState<'edit' | 'send' | 'void' | 'pay' | null>(null);
+  const [open, setOpen] = useState<'edit' | 'send' | 'void' | 'pay' | 'delete' | null>(null);
   const [removing, setRemoving] = useState<Payment | null>(null);
   const [removed, setRemoved] = useState<Payment | null>(null);
   const [problem, setProblem] = useState('');
@@ -282,6 +282,11 @@ function DocumentPage({ id }: { id: string }) {
                 Void
               </button>
             )}
+            {d.status === 'draft' && (
+              <button type="button" className={`sp-button sp-ghost danger-text${canVoid ? '' : ' sp-push'}`} onClick={() => setOpen('delete')}>
+                Delete draft
+              </button>
+            )}
           </div>
           {isInvoice && d.status === 'partial' && <p className="muted small">To void this invoice, remove its payments first.</p>}
         </aside>
@@ -305,6 +310,20 @@ function DocumentPage({ id }: { id: string }) {
         {d.status === 'draft'
           ? `${d.number} for ${d.clientName} (${formatCents(d.totalCents)}) will be marked void. It was never sent, so no totals change. This cannot be undone.`
           : `${d.number} for ${d.clientName} (${formatCents(d.totalCents)}) will be marked void. It stops counting as money owed to you and drops out of your GST/HST summary. This cannot be undone.`}
+      </Confirm>
+      <Confirm
+        open={open === 'delete'}
+        title={`Delete draft ${d.number}?`}
+        action="Delete draft"
+        danger
+        onClose={() => setOpen(null)}
+        onConfirm={async () => {
+          await api(`/api/documents/${d.id}`, { method: 'DELETE' });
+          toast(`${d.number} deleted.`);
+          navigate('/invoices');
+        }}
+      >
+        {`Draft ${d.number} for ${d.clientName} (${formatCents(d.totalCents)}) will be deleted. It was never sent, so no totals change. This cannot be undone.`}
       </Confirm>
       <Confirm
         open={removing !== null}

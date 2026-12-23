@@ -1,7 +1,9 @@
 import { useState, type CSSProperties } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { APP_NAME } from '../../shared/brand';
+import { api, ApiError, errorMessage } from '../api';
 import { AiBadge, Badge, StatusBadge } from '../components/Badge';
+import { Confirm } from '../components/Confirm';
 import { EmptyState } from '../components/EmptyState';
 import { HistoryButton } from '../components/History';
 import { Icon } from '../components/Icon';
@@ -21,6 +23,8 @@ export function ClientDetail() {
   const toast = useToast();
   const contact = useLoad<Contact>(`/api/contacts/${encodeURIComponent(id)}`);
   const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const navigate = useNavigate();
   const c = contact.data && contact.data.id === id ? contact.data : null;
   useTitle(c?.name ?? 'Client', APP_NAME);
 
@@ -48,8 +52,30 @@ export function ClientDetail() {
             <Icon name="pencil" />
             Edit
           </button>
+          <button type="button" className="sp-button sp-ghost danger-text" onClick={() => setDeleting(true)}>
+            Delete
+          </button>
         </div>
       </div>
+      <Confirm
+        open={deleting}
+        title={`Delete ${c.name}?`}
+        action={isSub ? 'Delete subcontractor' : 'Delete client'}
+        danger
+        onClose={() => setDeleting(false)}
+        onConfirm={async () => {
+          await api(`/api/contacts/${c.id}`, { method: 'DELETE' });
+          toast(`${c.name} deleted.`);
+          navigate(isSub ? '/clients?type=sub' : '/clients');
+        }}
+        problem={(e) =>
+          e instanceof ApiError && e.error === 'in_use'
+            ? `${c.name} still has quotes, invoices, jobs, expenses or deposits, so it can't be deleted.`
+            : errorMessage(e)
+        }
+      >
+        {`${c.name} will be deleted. This works only when nothing in your books uses ${isSub ? 'this subcontractor' : 'this client'}. This cannot be undone.`}
+      </Confirm>
       <section className="card" aria-label="Contact details">
         <dl className="facts" style={{ margin: 0 }}>
           <div>
