@@ -234,7 +234,7 @@ function ReviewerLinkCard() {
       </h2>
       <p className="muted" style={{ margin: '4px 0 12px' }}>
         Claude and ChatGPT check {APP_NAME} before listing it. This link signs their reviewers in to a sample business, not to anyone’s
-        real books. Paste it in the review form. It works for 90 days.
+        real books. The sample business is filled in with made-up clients, invoices, expenses and trips. Paste the link in the review form. It works for 90 days.
       </p>
       {current.error ? (
         <Problem text={current.error} retry={current.retry} />

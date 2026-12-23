@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { REVIEW_EMAIL } from '../src/worker/auth/review';
+import { SAMPLE_NAME } from '../src/worker/auth/review-sample';
 import { api, get, post, resetAuthState, signUp } from './helpers';
 
 beforeEach(resetAuthState);
@@ -59,5 +60,49 @@ describe('reviewer link', () => {
     expect((await form('/api/auth/review', 'a'.repeat(64))).status).toBe(400);
     expect((await form('/api/auth/review', 'short')).status).toBe(400);
     expect((await form('/api/auth/review', second.token)).status).toBe(302);
+  });
+
+  const count = async (table: string, companyId: string) =>
+    (await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE company_id = ?1`).bind(companyId).first<{ n: number }>())!.n;
+  const TABLES = ['contacts', 'jobs', 'documents', 'payments', 'expenses', 'trips', 'audit_log'];
+  const snapshot = async (companyId: string) => Object.fromEntries(await Promise.all(TABLES.map(async (t) => [t, await count(t, companyId)])));
+
+  it('making the link fills a sample business once, and leaves real companies alone', async () => {
+    const admin = await signUp({ isAdmin: true });
+    const real = await signUp();
+    await api('/api/contacts', post({ name: 'Real Client' }, real.cookie));
+    const realBefore = await snapshot(real.companyId);
+    const adminBefore = await snapshot(admin.companyId);
+
+    await makeLink(admin.cookie);
+    const reviewer = await env.DB.prepare(`SELECT company_id FROM users WHERE email = ?1`).bind(REVIEW_EMAIL).first<{ company_id: string }>();
+    expect(reviewer?.company_id).toBeTruthy();
+    const sample = reviewer!.company_id;
+    expect(sample).not.toBe(real.companyId);
+    expect(sample).not.toBe(admin.companyId);
+    const name = await env.DB.prepare(`SELECT name FROM companies WHERE id = ?1`).bind(sample).first<{ name: string }>();
+    expect(name?.name).toBe(SAMPLE_NAME);
+    const filled = await snapshot(sample);
+    expect(filled).toMatchObject({ contacts: 4, jobs: 2, documents: 6, payments: 1, expenses: 3, trips: 2 });
+
+    // A new link, and signing in with it, add nothing.
+    const { token } = await makeLink(admin.cookie);
+    expect((await form('/api/auth/review', token)).status).toBe(302);
+    expect(await snapshot(sample)).toEqual(filled);
+    expect(await env.DB.prepare(`SELECT COUNT(*) AS n FROM companies WHERE name = ?1`).bind(SAMPLE_NAME).first<{ n: number }>()).toEqual({ n: 1 });
+
+    expect(await snapshot(real.companyId)).toEqual(realBefore);
+    expect(await snapshot(admin.companyId)).toEqual(adminBefore);
+  });
+
+  it('the reviewer sees the sample business and an amount still owed', async () => {
+    const admin = await signUp({ isAdmin: true });
+    const { token } = await makeLink(admin.cookie);
+    const res = await form('/api/auth/review', token);
+    const cookie = /cb_session=[^;]+/.exec(res.headers.get('set-cookie') ?? '')![0];
+    const company = (await (await api('/api/company', get(cookie))).json()) as { name: string };
+    expect(company.name).toBe(SAMPLE_NAME);
+    const overview = (await (await api('/api/overview', get(cookie))).json()) as Record<string, unknown>;
+    expect(JSON.stringify(overview)).toMatch(/[1-9]/);
   });
 });
