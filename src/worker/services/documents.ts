@@ -715,6 +715,44 @@ export async function convertQuote(
   return getDocument(cdb, company, res.value, now);
 }
 
+// A draft (quote or invoice) that never went out can be deleted. It has no payments or deposits;
+// its number is not used again. Sent ones are kept (void an invoice instead).
+export async function deleteDraft(
+  cdb: CompanyDb,
+  company: CompanyRow,
+  id: string,
+  actor: Actor,
+  now: Date = new Date(),
+): Promise<Result<true>> {
+  if (actor.actor !== 'user') return fail({ status: 403, error: 'person_only' });
+  const cur = await getRow(cdb, id, companyToday(company, now));
+  if (!cur) return notFound;
+  if (cur.status !== 'draft') return conflict('not_draft');
+  const lines = (await getLines(cdb, id)).map(lineJson);
+  const before = auditView({
+    kind: cur.kind, clientId: cur.client_id, jobId: cur.job_id, issueDate: cur.issue_date, dueDate: cur.due_date,
+    notes: cur.notes, taxProvince: cur.tax_province, taxLabel: cur.tax_label, taxBp: cur.tax_bp,
+    subtotalCents: cur.subtotal_cents, taxCents: cur.tax_cents, totalCents: cur.total_cents,
+    lines, number: cur.number, status: cur.status,
+  });
+  try {
+    await cdb.batch([
+      // Guard: fails the batch if it stopped being a draft since it was read.
+      {
+        sql: `UPDATE documents SET status = CASE WHEN status = 'draft' THEN status ELSE NULL END WHERE company_id = ?1 AND id = ?2`,
+        params: [id],
+      },
+      { sql: `DELETE FROM document_lines WHERE company_id = ?1 AND document_id = ?2`, params: [id] },
+      { sql: `DELETE FROM documents WHERE company_id = ?1 AND id = ?2 AND status = 'draft'`, params: [id] },
+      auditStatement({ ...actor, entity: 'document', entityId: id, action: 'delete', before }),
+    ]);
+  } catch (e) {
+    if (isGuardError(e)) return conflict('not_draft');
+    throw e;
+  }
+  return ok(true);
+}
+
 // Void is for invoices only, and only with no (non-removed) payments.
 export async function voidInvoice(
   cdb: CompanyDb,

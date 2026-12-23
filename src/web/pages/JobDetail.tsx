@@ -1,8 +1,9 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { APP_NAME } from '../../shared/brand';
-import { api, errorMessage } from '../api';
+import { api, ApiError, errorMessage } from '../api';
 import { AiBadge } from '../components/Badge';
+import { Confirm } from '../components/Confirm';
 import { EmptyState } from '../components/EmptyState';
 import { HistoryButton } from '../components/History';
 import { Icon } from '../components/Icon';
@@ -24,6 +25,8 @@ export function JobDetail() {
   const job = useLoad<Job>(`/api/jobs/${encodeURIComponent(id)}`);
   const clients = useLoad<Contact[]>('/api/contacts?type=client');
   const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const navigate = useNavigate();
   const j = job.data && job.data.id === id ? job.data : null;
   useTitle(j?.name ?? 'Job', APP_NAME);
 
@@ -48,8 +51,30 @@ export function JobDetail() {
             <Icon name="pencil" />
             Edit
           </button>
+          <button type="button" className="sp-button sp-ghost danger-text" onClick={() => setDeleting(true)}>
+            Delete
+          </button>
         </div>
       </div>
+      <Confirm
+        open={deleting}
+        title={`Delete ${j.name}?`}
+        action="Delete job"
+        danger
+        onClose={() => setDeleting(false)}
+        onConfirm={async () => {
+          await api(`/api/jobs/${j.id}`, { method: 'DELETE' });
+          toast(`${j.name} deleted.`);
+          navigate('/jobs');
+        }}
+        problem={(e) =>
+          e instanceof ApiError && e.error === 'in_use'
+            ? `${j.name} still has quotes, invoices, expenses, trips or deposits, so it can't be deleted.`
+            : errorMessage(e)
+        }
+      >
+        {`${j.name} will be deleted. This works only when nothing in your books is on this job. This cannot be undone.`}
+      </Confirm>
       <section className="card" aria-label="Job details">
         <dl className="facts" style={{ margin: 0 }}>
           <div>

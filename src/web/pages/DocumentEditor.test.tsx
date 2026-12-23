@@ -381,6 +381,16 @@ describe('DocumentView wording and the client link', () => {
     expect(dialog.textContent).not.toMatch(/GST\/HST summary/);
   });
 
+  it('a draft offers Delete draft, and a sent invoice does not', async () => {
+    show({ ...doc, sendPreview: null });
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete draft' }));
+    expect(screen.getByRole('dialog').textContent).toMatch(/never sent/);
+    cleanup();
+    show({ ...doc, status: 'sent', displayStatus: 'Pending' });
+    await screen.findByRole('heading', { name: /INV-0007/ });
+    expect(screen.queryByRole('button', { name: 'Delete draft' })).toBeNull();
+  });
+
   it('a void invoice offers no client link', async () => {
     show({ ...doc, status: 'void', displayStatus: 'Void' });
     await screen.findByRole('heading', { name: /INV-0007/ });
