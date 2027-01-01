@@ -26,6 +26,16 @@ describe('App routes', () => {
     expect(screen.queryByRole('link', { name: 'Sign in with Google' })).toBeNull();
   });
 
+  it('Start free opens the sign-in page worded for someone new', async () => {
+    mockApi({ '/api/auth/options': () => json(200, { google: true }) });
+    renderAt('/signin?new=1');
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Continue with Google' })).toBeTruthy());
+    expect(screen.getByRole('heading', { name: 'Start free with your email' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Email me my link' })).toBeTruthy();
+    expect(screen.queryByText(/Sign in to/)).toBeNull();
+    expect(document.title).toMatch(/^Start free/);
+  });
+
   it('after deleting the account, sign-in says so', async () => {
     mockApi({ '/api/me': () => json(200, { signedIn: false }), '/api/auth/options': () => json(200, { google: false }) });
     renderAt('/signin?deleted=1');

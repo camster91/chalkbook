@@ -52,6 +52,8 @@ const MESSAGES: Record<string, string> = {
 export function SignIn() {
   const [params] = useSearchParams();
   const deleted = params.get('deleted') === '1';
+  // The home page's Start free buttons come here. It is the same form, worded for someone with no account yet.
+  const isNew = params.get('new') === '1';
   const [options, setOptions] = useState<Options | null>(null);
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
@@ -65,7 +67,10 @@ export function SignIn() {
   const { supportEmail } = usePublicInfo();
 
   useEffect(() => {
-    document.title = `Sign in · ${APP_NAME}`;
+    document.title = `${isNew ? 'Start free' : 'Sign in'} · ${APP_NAME}`;
+  }, [isNew]);
+
+  useEffect(() => {
     api<Options>('/api/auth/options')
       .then(setOptions)
       .catch(() => setOptions({ google: false }));
@@ -153,9 +158,11 @@ export function SignIn() {
                 <Notice tone="positive">Your account and everything in it were deleted.</Notice>
               </div>
             )}
-            <h1 className="sp-heading">Sign in to {APP_NAME}</h1>
+            <h1 className="sp-heading">{isNew ? 'Start free with your email' : `Sign in to ${APP_NAME}`}</h1>
             <p className="sp-muted" style={{ marginTop: 6 }}>
-              Free bookkeeping for Canadian trades and service businesses. New here? Signing in creates your account.
+              {isNew
+                ? 'We email you a link that opens your new account. There is no password to make up.'
+                : 'Free bookkeeping for Canadian trades and service businesses. New here? Signing in creates your account.'}
             </p>
             <form className="form-stack" noValidate onSubmit={submit}>
               <Field label="Email" error={error}>
@@ -178,14 +185,14 @@ export function SignIn() {
               )}
               <button type="submit" className="sp-button sp-lg" aria-busy={busy}>
                 <Icon name="mail" />
-                Email me a sign-in link
+                {isNew ? 'Email me my link' : 'Email me a sign-in link'}
               </button>
             </form>
             {options?.google && (
               <div className="form-stack">
                 <div className="or">or</div>
                 <a className="sp-button sp-secondary sp-lg" href="/api/auth/google/start">
-                  Sign in with Google
+                  {isNew ? 'Continue with Google' : 'Sign in with Google'}
                 </a>
               </div>
             )}

@@ -9,6 +9,7 @@ import { listHstPeriods } from '../src/worker/services/reports';
 import { createTrip } from '../src/worker/services/trips';
 import { hstSummary } from '../src/worker/tax/summary';
 import { companyDb } from '../src/worker/tenant';
+import { todayIn } from '../src/worker/timezone';
 import { api, get, post, resetAuthState, signUp } from './helpers';
 import { act, auditRows, del, j, line, newClient, newDoc, pay, sentInvoice, type Json } from './doc-helpers';
 
@@ -409,7 +410,7 @@ describe('tax already charged stays counted when the registration changes', () =
     const { cookie, companyId } = await signUp();
     await setCompany(companyId, `hst_filing = 'annual', books_start = '2026-01-01'`);
     const client = await newClient(cookie);
-    await sentInvoice(cookie, client.id, { issueDate: '2026-02-01' });
+    await sentInvoice(cookie, client.id, { issueDate: todayIn('America/Toronto') }); // always in this year's period
     expect((await patchCompany(cookie, { gstRegistered: false })).status).toBe(200);
     const o = await j(await api('/api/overview', get(cookie)));
     expect(o.hstSetAsideCents).toBe(1300);
