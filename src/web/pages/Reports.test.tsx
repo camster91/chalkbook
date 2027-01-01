@@ -38,6 +38,7 @@ const renderIt = (path = '/reports?tab=hst') =>
   );
 
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -83,6 +84,8 @@ describe('Reports: two tabs', () => {
   });
 
   it('Year end shows before-tax totals, mileage, subcontractors with slips, and the pack for the year', async () => {
+    // The page opens on the current year, and the sample report is for 2026.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-31T17:00:00Z') });
     mockHst({});
     renderIt('/reports?tab=year');
     await waitFor(() => expect(screen.getByText('$3,000.00')).toBeTruthy());
