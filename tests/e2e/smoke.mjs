@@ -332,7 +332,7 @@ try {
   await page.goto(`${BASE}/`);
   await page.getByRole('heading', { level: 1, name: 'Free bookkeeping for Canadian trades and studios.' }).waitFor();
   const startHref = await page.getByRole('link', { name: 'Start free' }).first().getAttribute('href');
-  if (startHref !== '/signin') fail(`Start free links to ${startHref}`);
+  if (startHref !== '/signin?new=1') fail(`Start free links to ${startHref}`);
   const homeImages = await page.evaluate(async () => {
     for (const i of document.images) i.loading = 'eager';
     await Promise.all([...document.images].map((i) => i.decode().catch(() => {})));
@@ -344,14 +344,15 @@ try {
   if (homeWidth > 375) fail(`home page scrolls sideways at 375 px (${homeWidth})`);
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByRole('link', { name: 'Start free' }).first().click();
-  await page.waitForURL('**/signin');
+  await page.waitForURL('**/signin?new=1');
+  await page.getByRole('heading', { name: 'Start free with your email' }).waitFor();
   const markBg = await page.locator('.sp-mark').first().evaluate((el) => getComputedStyle(el).backgroundImage);
   if (!markBg.includes('chalkbook-mark')) fail(`sign-in mark background is ${markBg}`);
   step('signed-out / shows the home page (h1, Start free to /signin, images load, no sideways scroll at 375 px); sign-in shows the tally mark');
   if (process.env.SCREENS_DIR) {
-    await shoot(page, process.env.SCREENS_DIR, [['home', '/'], ['signin', '/signin'], ['privacy', '/privacy'], ['terms', '/terms']]);
-    await page.goto(`${BASE}/signin`);
+    await shoot(page, process.env.SCREENS_DIR, [['home', '/'], ['signin', '/signin'], ['signin-new', '/signin?new=1'], ['privacy', '/privacy'], ['terms', '/terms']]);
   }
+  await page.goto(`${BASE}/signin`);
   await page.getByLabel('Email').fill(email);
   await page.getByRole('button', { name: 'Email me a sign-in link' }).click();
   await page.getByText('Check your email').waitFor();

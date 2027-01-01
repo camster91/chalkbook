@@ -29,11 +29,11 @@ describe('static home page', () => {
     expect(css).toMatch(/\.h-skip:focus\{top:/);
   });
 
-  it('sends every Start free and Sign in link to /signin', () => {
+  it('sends Sign in to /signin, and Start free to the same page worded for new people', () => {
     const links = [...html.matchAll(/<a\s[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)];
     const cta = links.filter(([, , text]) => /^(Start free|Sign in)$/.test(text.replace(/<[^>]*>/g, '').trim()));
     expect(cta.length).toBeGreaterThanOrEqual(5);
-    for (const [, href] of cta) expect(href).toBe('/signin');
+    for (const [, href, text] of cta) expect(href).toBe(text.includes('Start free') ? '/signin?new=1' : '/signin');
   });
 
   it('has the head metadata', () => {
